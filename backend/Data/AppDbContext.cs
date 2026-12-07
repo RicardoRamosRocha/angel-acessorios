@@ -24,6 +24,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
     public DbSet<OrderPaymentAttempt> OrderPaymentAttempts { get; set; }
     public DbSet<OrderShipment> OrderShipments { get; set; }
     public DbSet<OrderNotificationOutbox> OrderNotificationOutbox { get; set; }
+    public DbSet<CombinedDeliveryCode> CombinedDeliveryCodes { get; set; }
 
     public DbSet<Customer> Customers { get; set; }
 
@@ -51,6 +52,17 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
         modelBuilder.Entity<Order>()
             .HasIndex(order => order.IdempotencyKey)
             .IsUnique();
+
+        modelBuilder.Entity<CombinedDeliveryCode>()
+            .HasIndex(code => code.CodeHash)
+            .IsUnique();
+        modelBuilder.Entity<CombinedDeliveryCode>()
+            .HasIndex(code => new { code.CustomerEmailNormalized, code.ExpiresAtUtc, code.RevokedAtUtc, code.UsedAtUtc });
+        modelBuilder.Entity<CombinedDeliveryCode>()
+            .HasOne(code => code.Order)
+            .WithOne(order => order.CombinedDeliveryCode)
+            .HasForeignKey<CombinedDeliveryCode>(code => code.OrderId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         modelBuilder.Entity<Order>()
             .Property(order => order.Status)

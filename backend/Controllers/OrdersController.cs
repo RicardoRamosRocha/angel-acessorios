@@ -31,6 +31,7 @@ namespace LojaVirtual.Controllers
         {
             var orders = await _context.Orders
                 .Include(order => order.PaymentAttempts)
+                .Include(order => order.CombinedDeliveryCode)
                 .AsNoTracking()
                 .OrderByDescending(order => order.CreatedAt)
                 .ToListAsync();
@@ -54,6 +55,7 @@ namespace LojaVirtual.Controllers
                 .ThenInclude(item => item.Product)
                 .Include(order => order.PaymentAttempts)
                 .Include(order => order.Shipment)
+                .Include(order => order.CombinedDeliveryCode)
                 .FirstOrDefaultAsync(m => m.Id == id);
             if (order == null)
             {
@@ -90,6 +92,11 @@ namespace LojaVirtual.Controllers
         {
             var order = await _context.Orders.Include(item => item.Shipment).Include(item => item.PaymentAttempts).FirstOrDefaultAsync(item => item.Id == id);
             if (order == null) return NotFound();
+            if (order.CombinedDeliveryCode is not null || order.ShippingMethod.Equals("ENTREGA_COMBINADA", StringComparison.OrdinalIgnoreCase))
+            {
+                TempData["ShippingError"] = "Pedidos com entrega combinada não podem emitir etiquetas.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
             if (order.PaymentAttempts.OrderByDescending(item => item.AttemptNumber).FirstOrDefault()?.Status != PaymentStatusWorkflow.Approved)
             {
                 TempData["ShippingError"] = "O despacho manual exige pagamento aprovado.";
@@ -124,6 +131,13 @@ namespace LojaVirtual.Controllers
 
         private async Task<IActionResult> RunShipmentActionAsync(int id, string operation, CancellationToken cancellationToken)
         {
+            var order = await _context.Orders.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+            if (order?.ShippingMethod.Equals("ENTREGA_COMBINADA", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                TempData["ShippingError"] = "Pedidos com entrega combinada não podem emitir etiquetas.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
             if (_shipments is null)
             {
                 TempData["ShippingError"] = "A integração de remessas não está disponível.";

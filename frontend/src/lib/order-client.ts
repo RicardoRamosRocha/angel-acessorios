@@ -60,6 +60,19 @@ export async function getOrderQuote(
   }
 }
 
+export async function validateCombinedDelivery(code: string, email: string) {
+  const response = await fetch("/api/orders/combined-delivery/validate", {
+    method: "POST",
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ code, email }),
+  });
+  const data = await response.json().catch(() => null) as { valid?: boolean; code?: string; message?: string } | null;
+  if (!response.ok) throw new OrderApiError(response.status, data ? { code: data.code, message: data.message } : null);
+  return Boolean(data?.valid);
+}
+
 export async function prepareOrder(request: CreateOrderRequest, csrfToken: string, idempotencyKey: string) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), orderRequestTimeoutMs);

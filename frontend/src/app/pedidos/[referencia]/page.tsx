@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { Suspense } from "react";
+import { HomeHeader } from "@/components/home-header";
 import { OrderDetailView } from "@/components/order-detail-view";
 
 type OrderDetailPageProps = { params: Promise<{ referencia: string }> };
@@ -10,5 +10,5 @@ async function OrderDetailContent({ params }: OrderDetailPageProps) {
 }
 
 export default function OrderDetailPage(props: OrderDetailPageProps) {
-  return <main className="product-page"><div className="product-page__inner"><Link className="brand cart-brand" href="/"><span className="brand__mark">A</span><span><strong>Angel</strong><small>Acessórios</small></span></Link><Suspense fallback={<div className="cart-message" role="status">Carregando detalhes do pedido...</div>}><OrderDetailContent {...props} /></Suspense></div></main>;
+  return <div className="orders-page"><HomeHeader currentPath="/pedidos" /><main className="orders-page__main"><Suspense fallback={<div className="cart-message" role="status">Carregando detalhes do pedido...</div>}><OrderDetailContent {...props} /></Suspense></main></div>;
 }

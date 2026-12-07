@@ -17,6 +17,7 @@ export type CreateOrderRequest = {
   shippingMethod: ShippingMethod;
   shippingQuoteId?: string;
   shippingServiceId?: string;
+  combinedDeliveryCode?: string;
 };
 export type OrderApiErrorItem = {
   productId: number;
@@ -51,6 +52,7 @@ export type OrderResponse = {
   shippingServiceId?: string;
   shippingServiceName?: string;
   shippingDeliveryTime?: number;
+  isCombinedDelivery?: boolean;
   total: number;
   paymentStatus?: string;
   checkoutUrl?: string;

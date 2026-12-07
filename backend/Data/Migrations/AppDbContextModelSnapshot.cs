@@ -140,6 +140,57 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
                     b.ToTable("Categories");
                 });
 
+            modelBuilder.Entity("LojaVirtual.Models.CombinedDeliveryCode", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomerEmailNormalized")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("OrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProtectedCode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ReservedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("OrderId")
+                        .IsUnique();
+
+                    b.HasIndex("CustomerEmailNormalized", "ExpiresAtUtc", "RevokedAtUtc", "UsedAtUtc");
+
+                    b.ToTable("CombinedDeliveryCodes");
+                });
+
             modelBuilder.Entity("LojaVirtual.Models.Customer", b =>
                 {
                     b.Property<int>("Id")
@@ -234,6 +285,9 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
 
                     b.Property<string>("Phone")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RecipientDocument")
                         .HasColumnType("text");
 
                     b.Property<decimal?>("ShippingCost")
@@ -875,6 +929,16 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("LojaVirtual.Models.CombinedDeliveryCode", b =>
+                {
+                    b.HasOne("LojaVirtual.Models.Order", "Order")
+                        .WithOne("CombinedDeliveryCode")
+                        .HasForeignKey("LojaVirtual.Models.CombinedDeliveryCode", "OrderId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Order");
+                });
+
             modelBuilder.Entity("LojaVirtual.Models.OrderAccessCredential", b =>
                 {
                     b.HasOne("LojaVirtual.Models.Order", "Order")
@@ -1049,6 +1113,8 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
                     b.Navigation("AccessCredentials");
 
                     b.Navigation("AccessRecoveryTokens");
+
+                    b.Navigation("CombinedDeliveryCode");
 
                     b.Navigation("Items");
 

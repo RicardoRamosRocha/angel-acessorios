@@ -209,6 +209,7 @@ public sealed class OrderPaymentService
         var order = await _context.Orders
             .Include(item => item.Items).ThenInclude(item => item.Product)
             .Include(item => item.PaymentAttempts)
+            .Include(item => item.CombinedDeliveryCode)
             .SingleOrDefaultAsync(item => item.Id == orderId, cancellationToken);
         if (order is null) return PaymentProcessingResult.Invalid;
 
@@ -257,6 +258,11 @@ public sealed class OrderPaymentService
         if (attempt.Status == PaymentStatusWorkflow.Approved)
         {
             order.Status = OrderStatusWorkflow.Preparing;
+            if (order.CombinedDeliveryCode is not null)
+            {
+                order.CombinedDeliveryCode.UsedAtUtc ??= DateTime.UtcNow;
+                order.CombinedDeliveryCode.ReservedAtUtc ??= DateTime.UtcNow;
+            }
         }
         else if (attempt.Status is PaymentStatusWorkflow.Rejected or PaymentStatusWorkflow.Cancelled or PaymentStatusWorkflow.Expired)
         {

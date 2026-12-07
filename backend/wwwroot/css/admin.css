@@ -44,6 +44,18 @@
 .admin-table tbody tr:last-child td { border-bottom: 0; }
 .admin-status { background: #f4eadf; border-radius: 999px; color: #8c633e; display: inline-block; font-size: 11px; padding: 6px 10px; }
 .admin-status--success { background: #e4f0e5; color: #3e704b; }
+.admin-combined-table-shell { margin-inline: clamp(0px, 1.5vw, 24px); }
+.admin-combined-table { min-width: 900px; }
+.admin-combined-table th, .admin-combined-table td { white-space: nowrap; }
+.admin-status { align-items: center; border: 1px solid transparent; display: inline-flex; font-weight: 700; gap: 6px; line-height: 1.2; padding: 5px 10px; }
+.admin-status__dot { background: currentColor; border-radius: 50%; display: inline-block; flex: 0 0 7px; height: 7px; width: 7px; }
+.admin-status--available { background: #dcfce7; border-color: #86efac; color: #166534; }
+.admin-status--reserved { background: #fef3c7; border-color: #fbbf24; color: #92400e; }
+.admin-status--used { background: #dbeafe; border-color: #93c5fd; color: #1e40af; }
+.admin-status--expired { background: #e5e7eb; border-color: #9ca3af; color: #374151; }
+.admin-status--revoked { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.admin-order-link { color: var(--admin-dark); font-weight: 700; text-decoration-color: var(--admin-gold); text-underline-offset: 3px; }
+.admin-order-link:hover, .admin-order-link:focus-visible { color: var(--admin-gold); }
 .admin-btn { border-radius: 9px; font-size: 12px; padding: 9px 14px; }
 .admin-empty { color: var(--admin-muted); padding: 36px 20px; text-align: center; }
 .admin-product-header { align-items: flex-end; display: flex; gap: 24px; justify-content: space-between; margin-bottom: 24px; }

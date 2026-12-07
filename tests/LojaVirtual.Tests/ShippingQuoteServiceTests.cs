@@ -52,7 +52,7 @@ public sealed class ShippingQuoteServiceTests
 
         Assert.Single(result.Options);
         Assert.Contains("\"weight\":0.2", handler.LastRequestBody);
-        Assert.Contains("\"insurance\":49.9", handler.LastRequestBody);
+        Assert.Contains("\"insurance_value\":49.9", handler.LastRequestBody);
     }
 
     [Fact]
@@ -67,8 +67,9 @@ public sealed class ShippingQuoteServiceTests
         ]);
 
         Assert.Single(result.Options);
-        Assert.Contains("\"insurance\":70.0", handler.LastRequestBody);
-        Assert.Equal(1, handler.LastRequestBody.Split("\"width\"", StringSplitOptions.None).Length - 1);
+        Assert.Contains("\"insurance_value\":49.9", handler.LastRequestBody);
+        Assert.Contains("\"insurance_value\":20.1", handler.LastRequestBody);
+        Assert.Equal(2, handler.LastRequestBody.Split("\"width\"", StringSplitOptions.None).Length - 1);
     }
 
     [Fact]
@@ -80,21 +81,24 @@ public sealed class ShippingQuoteServiceTests
         var result = await service.QuoteAsync("30110-012", [new ShippingQuoteItem(10, 2, 49.90m)]);
 
         Assert.Single(result.Options);
-        Assert.Contains("\"insurance\":99.8", handler.LastRequestBody);
+        Assert.Contains("\"insurance_value\":49.9", handler.LastRequestBody);
+        Assert.Contains("\"quantity\":2", handler.LastRequestBody);
     }
 
     [Fact]
-    public async Task Rejects_total_quantity_above_standard_package_capacity_before_api_call()
+    public async Task Splits_total_quantity_across_standard_packages()
     {
         var handler = new StubHandler(_ => throw new InvalidOperationException("API não deveria ser chamada"));
+        handler = SuccessfulQuoteHandler();
         var service = CreateService(handler, maxItems: 2);
 
-        var exception = await Assert.ThrowsAsync<ShippingQuoteException>(() =>
-            service.QuoteAsync("30110-012", [new ShippingQuoteItem(10, 2, 49.90m), new ShippingQuoteItem(11, 1, 20.10m)]));
+        var result = await service.QuoteAsync("30110-012", [new ShippingQuoteItem(10, 2, 49.90m), new ShippingQuoteItem(11, 1, 20.10m)]);
 
-        Assert.Equal("shipping_package_capacity_exceeded", exception.Code);
-        Assert.Equal(422, exception.StatusCode);
-        Assert.Empty(handler.LastRequestBody);
+        Assert.Single(result.Options);
+        Assert.Equal(1, handler.RequestCount);
+        Assert.Equal(2, handler.FirstRequestBody.Split("\"width\"", StringSplitOptions.None).Length - 1);
+        Assert.Contains("\"insurance_value\":49.9", handler.FirstRequestBody);
+        Assert.Contains("\"insurance_value\":20.1", handler.FirstRequestBody);
     }
 
     [Fact]
@@ -155,11 +159,15 @@ public sealed class ShippingQuoteServiceTests
     {
         public string LastRequestBody { get; private set; } = string.Empty;
         public string LastRequestUri { get; private set; } = string.Empty;
+        public string FirstRequestBody { get; private set; } = string.Empty;
+        public int RequestCount { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastRequestUri = request.RequestUri?.ToString() ?? string.Empty;
             LastRequestBody = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+            RequestCount++;
+            if (RequestCount == 1) FirstRequestBody = LastRequestBody;
             return responder(request);
         }
     }

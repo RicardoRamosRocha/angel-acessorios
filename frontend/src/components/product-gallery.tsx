@@ -4,7 +4,6 @@ import { ChevronLeft, ChevronRight, RotateCcw, X, ZoomIn, ZoomOut } from "lucide
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCloudinaryImageSrcSet, getCloudinaryImageUrl } from "@/lib/cloudinary-images";
 import { clampGalleryZoom, getGalleryIndex } from "@/lib/gallery-navigation";
-import { getProductImageStageStyle } from "@/lib/product-image-stage";
 
 type ProductGalleryProps = {
   images: string[];
@@ -148,8 +147,7 @@ export function ProductGallery({ images, productName }: ProductGalleryProps) {
   return (
     <div className="product-gallery">
       <button
-        className="product-gallery__main product-image-stage"
-        style={getProductImageStageStyle(productImage)}
+        className="product-gallery__main"
         type="button"
         onClick={handleMainClick}
         onTouchStart={handleMainTouchStart}

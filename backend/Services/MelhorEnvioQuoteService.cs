@@ -38,25 +38,8 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
         CancellationToken cancellationToken = default)
     {
         ValidateConfiguration(destinationPostalCode, items);
-
-        var body = new
-        {
-            from = new { postal_code = NormalizePostalCode(_options.OriginPostalCode) },
-            to = new { postal_code = NormalizePostalCode(destinationPostalCode) },
-            volumes = new[]
-            {
-                new
-                {
-                    width = _options.StandardPackage.WidthCm,
-                    height = _options.StandardPackage.HeightCm,
-                    length = _options.StandardPackage.LengthCm,
-                    weight = _options.StandardPackage.WeightKg,
-                    insurance = items.Sum(item => item.UnitPrice * item.Quantity)
-                }
-            },
-            options = new { receipt = false, own_hand = false },
-            services = string.IsNullOrWhiteSpace(_options.Services) ? null : _options.Services
-        };
+        var packages = BuildPackages(items);
+        var body = CreatePackageQuoteBody(destinationPostalCode, packages);
 
         var accessToken = await GetAccessTokenAsync(false, cancellationToken);
         using var response = await SendQuoteRequestAsync(accessToken, body, cancellationToken);
@@ -64,10 +47,84 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
         {
             accessToken = await GetAccessTokenAsync(true, cancellationToken);
             using var retryResponse = await SendQuoteRequestAsync(accessToken, body, cancellationToken);
-            return await ParseQuoteResponseAsync(retryResponse, cancellationToken);
+            var retryOptions = await ParseQuoteResponseAsync(retryResponse, cancellationToken);
+            return new ShippingQuoteResult(retryOptions.Select(option => option.ToPublicOption()).ToList());
         }
 
-        return await ParseQuoteResponseAsync(response, cancellationToken);
+        var options = await ParseQuoteResponseAsync(response, cancellationToken);
+        return new ShippingQuoteResult(options.Select(option => option.ToPublicOption()).ToList());
+    }
+
+    private object CreatePackageQuoteBody(string destinationPostalCode, IReadOnlyList<ShippingPackage> packages, string? services = null) => new
+    {
+        from = new { postal_code = NormalizePostalCode(_options.OriginPostalCode) },
+        to = new { postal_code = NormalizePostalCode(destinationPostalCode) },
+        products = packages.SelectMany(package => package.Items).Select(item => new
+        {
+            id = item.ProductId.ToString(CultureInfo.InvariantCulture),
+            width = _options.StandardPackage.WidthCm,
+            height = _options.StandardPackage.HeightCm,
+            length = _options.StandardPackage.LengthCm,
+            weight = _options.StandardPackage.WeightKg,
+            insurance_value = item.UnitPrice,
+            quantity = item.Quantity
+        }).ToArray(),
+        options = new { receipt = false, own_hand = false },
+        services = string.IsNullOrWhiteSpace(services) ? (string.IsNullOrWhiteSpace(_options.Services) ? null : _options.Services) : services
+    };
+
+    private async Task<ShippingQuoteResult> ConsolidateSingleVolumeServicesAsync(
+        IReadOnlyList<ParsedShippingOption> initialOptions,
+        IReadOnlyList<ShippingPackage> packages,
+        string accessToken,
+        string destinationPostalCode,
+        CancellationToken cancellationToken)
+    {
+        var options = new List<ShippingQuoteOption>();
+        foreach (var initial in initialOptions)
+        {
+            if (!IsSingleVolumeService(initial) || packages.Count == 1)
+            {
+                options.Add(initial.ToPublicOption());
+                continue;
+            }
+
+            var perPackage = new List<ParsedShippingOption>();
+            foreach (var package in packages)
+            {
+                var body = CreatePackageQuoteBody(destinationPostalCode, [package], initial.ServiceId);
+                using var response = await SendQuoteRequestAsync(accessToken, body, cancellationToken);
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    throw new ShippingQuoteException("shipping_unauthorized", "A autorização do Melhor Envio expirou durante a cotação.", 401);
+                }
+
+                var packageOption = (await ParseQuoteResponseAsync(response, cancellationToken)).FirstOrDefault(option => option.ServiceId == initial.ServiceId);
+                if (packageOption is null)
+                {
+                    perPackage.Clear();
+                    break;
+                }
+                perPackage.Add(packageOption);
+            }
+
+            if (perPackage.Count == packages.Count)
+            {
+                options.Add(new ShippingQuoteOption(
+                    initial.ServiceId,
+                    initial.ServiceName,
+                    initial.ProviderName,
+                    perPackage.Sum(option => option.Price),
+                    perPackage.Max(option => option.DeliveryTimeDays)));
+            }
+        }
+
+        if (options.Count == 0)
+        {
+            throw new ShippingQuoteException("shipping_no_options", "Nenhuma modalidade de transporte está disponível para esta quantidade de produtos.", 422);
+        }
+
+        return new ShippingQuoteResult(options);
     }
 
     private async Task<HttpResponseMessage> SendQuoteRequestAsync(
@@ -98,7 +155,7 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
         }
     }
 
-    private async Task<ShippingQuoteResult> ParseQuoteResponseAsync(
+    private async Task<IReadOnlyList<ParsedShippingOption>> ParseQuoteResponseAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
@@ -120,7 +177,7 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
             throw new ShippingQuoteException("shipping_invalid_response", "A resposta do serviço de frete é inválida.");
         }
 
-        var options = new List<ShippingQuoteOption>();
+        var options = new List<ParsedShippingOption>();
         foreach (var item in document.RootElement.EnumerateArray())
         {
             if (item.TryGetProperty("error", out var error) && error.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined)
@@ -142,7 +199,7 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
             }
 
             if (price < 0 || deliveryTime < 0) continue;
-            options.Add(new ShippingQuoteOption(serviceId, serviceName, providerName, price.Value, deliveryTime.Value));
+            options.Add(new ParsedShippingOption(serviceId, serviceName, providerName, price.Value, deliveryTime.Value));
         }
 
         if (options.Count == 0)
@@ -150,7 +207,7 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
             throw new ShippingQuoteException("shipping_no_options", "Não há opções de frete disponíveis para este destino.", 422);
         }
 
-        return new ShippingQuoteResult(options);
+        return options;
     }
 
     private async Task<string> GetAccessTokenAsync(bool forceRefresh, CancellationToken cancellationToken)
@@ -260,14 +317,6 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
         {
             throw new ShippingQuoteException("shipping_package_not_configured", "A embalagem padrão ainda não foi validada para este carrinho.", 422);
         }
-        var totalQuantity = items.Sum(item => item.Quantity);
-        if (totalQuantity > package.MaxItems)
-        {
-            throw new ShippingQuoteException(
-                "shipping_package_capacity_exceeded",
-                $"A embalagem padrão comporta até {package.MaxItems} unidade(s); reduza o carrinho para cotar o frete.",
-                422);
-        }
         if (package.LengthCm <= 0 || package.WidthCm <= 0 || package.HeightCm <= 0 || package.WeightKg <= 0)
         {
             throw new ShippingQuoteException("shipping_package_invalid", "As dimensões e o peso da embalagem são inválidos.", 422);
@@ -284,6 +333,41 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
     }
 
     private static bool RegexPostalCode(string value) => System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), "^\\d{5}-?\\d{3}$");
+    private IReadOnlyList<ShippingPackage> BuildPackages(IReadOnlyList<ShippingQuoteItem> items)
+    {
+        var packages = new List<ShippingPackage>();
+        var current = new ShippingPackage();
+        var remainingCapacity = _options.StandardPackage.MaxItems;
+
+        foreach (var item in items)
+        {
+            var remainingQuantity = item.Quantity;
+            while (remainingQuantity > 0)
+            {
+                if (remainingCapacity == 0)
+                {
+                    packages.Add(current);
+                    current = new ShippingPackage();
+                    remainingCapacity = _options.StandardPackage.MaxItems;
+                }
+
+                var quantity = Math.Min(remainingQuantity, remainingCapacity);
+                current.Add(item.ProductId, quantity, item.UnitPrice);
+                remainingQuantity -= quantity;
+                remainingCapacity -= quantity;
+            }
+        }
+
+        if (current.Quantity > 0) packages.Add(current);
+        return packages;
+    }
+
+    private static bool IsSingleVolumeService(ParsedShippingOption option) =>
+        option.ServiceId is "1" or "2" or "17"
+        || option.ProviderName.Contains("Correios", StringComparison.OrdinalIgnoreCase)
+        || option.ProviderName.Contains("J&T", StringComparison.OrdinalIgnoreCase)
+        || option.ProviderName.Contains("Loggi", StringComparison.OrdinalIgnoreCase);
+
     private static string NormalizePostalCode(string value) => new(value.Where(char.IsDigit).ToArray());
     private static string? NullIfWhiteSpace(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -310,5 +394,31 @@ public sealed class MelhorEnvioQuoteService : IShippingQuoteService
 
         [JsonPropertyName("expires_in")]
         public int? ExpiresIn { get; set; }
+    }
+
+    private sealed class ShippingPackage
+    {
+        public int Quantity { get; private set; }
+        public decimal InsuranceValue { get; private set; }
+        public List<ShippingPackageItem> Items { get; } = [];
+
+        public void Add(int productId, int quantity, decimal unitPrice)
+        {
+            Quantity += quantity;
+            InsuranceValue += unitPrice * quantity;
+            Items.Add(new ShippingPackageItem(productId, quantity, unitPrice));
+        }
+    }
+
+    private sealed record ShippingPackageItem(int ProductId, int Quantity, decimal UnitPrice);
+
+    private sealed record ParsedShippingOption(
+        string ServiceId,
+        string ServiceName,
+        string ProviderName,
+        decimal Price,
+        int DeliveryTimeDays)
+    {
+        public ShippingQuoteOption ToPublicOption() => new(ServiceId, ServiceName, ProviderName, Price, DeliveryTimeDays);
     }
 }

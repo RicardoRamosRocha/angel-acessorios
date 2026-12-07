@@ -66,6 +66,8 @@ namespace LojaVirtual.Models
             = new List<OrderPaymentAttempt>();
 
         public OrderShipment? Shipment { get; set; }
+
+        public CombinedDeliveryCode? CombinedDeliveryCode { get; set; }
         
     }
 }

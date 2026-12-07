@@ -35,6 +35,7 @@ public sealed class ApiOrdersController : ControllerBase
     private readonly IShippingQuoteService _shippingQuotes;
     private readonly ShippingOptions _shippingOptions;
     private readonly IOrderNotificationOutbox _notifications;
+    private readonly CombinedDeliveryCodeService _combinedDeliveryCodes;
 
     public ApiOrdersController(
         AppDbContext context,
@@ -46,7 +47,8 @@ public sealed class ApiOrdersController : ControllerBase
         IShippingQuoteService? shippingQuotes = null,
         IOptions<ShippingOptions>? shippingOptions = null,
         IOrderCancellationService? cancellations = null,
-        IOrderNotificationOutbox? notifications = null)
+        IOrderNotificationOutbox? notifications = null,
+        CombinedDeliveryCodeService? combinedDeliveryCodes = null)
     {
         _context = context;
         _antiforgery = antiforgery;
@@ -58,6 +60,7 @@ public sealed class ApiOrdersController : ControllerBase
         _shippingQuotes = shippingQuotes ?? new DisabledShippingQuoteService();
         _shippingOptions = shippingOptions?.Value ?? new ShippingOptions();
         _notifications = notifications ?? new NoopOrderNotificationOutbox();
+        _combinedDeliveryCodes = combinedDeliveryCodes ?? new CombinedDeliveryCodeService(context);
     }
 
     [HttpGet("authorized")]
@@ -77,6 +80,7 @@ public sealed class ApiOrdersController : ControllerBase
             .ThenInclude(item => item.Product)
             .Include(order => order.PaymentAttempts)
             .Include(order => order.Shipment)
+            .Include(order => order.CombinedDeliveryCode)
             .Where(order => orderIds.Contains(order.Id))
             .ToDictionaryAsync(order => order.Id, cancellationToken);
 
@@ -209,6 +213,18 @@ public sealed class ApiOrdersController : ControllerBase
         }
     }
 
+    [HttpPost("combined-delivery/validate")]
+    [EnableRateLimiting("combined-delivery-validation")]
+    public async Task<ActionResult<CombinedDeliveryValidationResponse>> ValidateCombinedDelivery(
+        CombinedDeliveryValidationRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _combinedDeliveryCodes.ValidateAsync(request.Code, request.Email, cancellationToken);
+        return result.IsValid
+            ? Ok(new CombinedDeliveryValidationResponse { Valid = true })
+            : UnprocessableEntity(new CombinedDeliveryValidationResponse { Valid = false, Code = result.ErrorCode });
+    }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     [EnableRateLimiting("order-create")]
@@ -228,6 +244,7 @@ public sealed class ApiOrdersController : ControllerBase
             .Include(order => order.Items)
             .ThenInclude(item => item.Product)
             .Include(order => order.PaymentAttempts)
+            .Include(order => order.CombinedDeliveryCode)
             .SingleOrDefaultAsync(order => order.IdempotencyKey == idempotencyKey);
 
         if (previousOrder is not null)
@@ -303,7 +320,30 @@ public sealed class ApiOrdersController : ControllerBase
             return Conflict(ApiOrderError.InvalidCart(itemErrors));
         }
 
-        var shippingSelection = ResolveShippingSelection(request, quantities, products);
+        CombinedDeliveryCode? combinedDeliveryCode = null;
+        if (!string.IsNullOrWhiteSpace(request.CombinedDeliveryCode))
+        {
+            var reservation = await _combinedDeliveryCodes.ReserveAsync(
+                request.CombinedDeliveryCode,
+                request.Email,
+                cancellationToken);
+            if (!reservation.IsValid)
+            {
+                return UnprocessableEntity(ApiOrderError.CombinedDelivery(reservation.ErrorCode));
+            }
+
+            combinedDeliveryCode = reservation.Entity;
+        }
+
+        var shippingSelection = combinedDeliveryCode is not null
+            ? ShippingSelectionResult.Ok(new ShippingSelection(
+                "ENTREGA_COMBINADA",
+                "Entrega combinada com a Angel Acessórios",
+                "Angel Acessórios",
+                0m,
+                0,
+                null))
+            : ResolveShippingSelection(request, quantities, products);
         if (!shippingSelection.Success)
         {
             return StatusCode(shippingSelection.StatusCode, shippingSelection.Error);
@@ -336,6 +376,7 @@ public sealed class ApiOrdersController : ControllerBase
                 : null,
             ShippingQuotedAtUtc = shippingSelection.Option.QuotedAtUtc,
             ShippingQuoteId = request.ShippingQuoteId?.Trim(),
+            CombinedDeliveryCode = combinedDeliveryCode,
             Total = total,
             Status = PendingStatus,
             CreatedAt = DateTime.UtcNow,
@@ -378,6 +419,7 @@ public sealed class ApiOrdersController : ControllerBase
                 .Include(existing => existing.Items)
                 .ThenInclude(item => item.Product)
                 .Include(existing => existing.PaymentAttempts)
+                .Include(existing => existing.CombinedDeliveryCode)
                 .SingleOrDefaultAsync(existing => existing.IdempotencyKey == idempotencyKey);
 
             if (previousOrder is not null && previousOrder.IdempotencyFingerprint == fingerprint)
@@ -456,7 +498,7 @@ public sealed class ApiOrdersController : ControllerBase
 
         if (normalizedShippingMethod == "RETIRADA")
         {
-            return Ok(ApiOrderQuoteResponse.Pickup(subtotal));
+            return Conflict(ApiOrderError.LegacyPickupNotAvailable());
         }
 
         if (!_shippingOptions.RealQuotesEnabled)
@@ -541,6 +583,7 @@ public sealed class ApiOrdersController : ControllerBase
             City = request.City?.Trim() ?? string.Empty,
             State = request.State?.Trim().ToUpperInvariant() ?? string.Empty,
             ShippingMethod = request.ShippingMethod.Trim().ToUpperInvariant(),
+            CombinedDeliveryCode = request.CombinedDeliveryCode?.Trim().ToUpperInvariant() ?? string.Empty,
             ShippingQuoteId = request.ShippingQuoteId?.Trim() ?? string.Empty,
             ShippingServiceId = request.ShippingServiceId?.Trim() ?? string.Empty
         });
@@ -576,6 +619,7 @@ public sealed class ApiOrdersController : ControllerBase
             State = order.State,
             ZipCode = order.ZipCode,
             ShippingMethod = order.ShippingMethod,
+            IsCombinedDelivery = order.CombinedDeliveryCode is not null || order.ShippingMethod.Equals("ENTREGA_COMBINADA", StringComparison.OrdinalIgnoreCase),
             ShippingProvider = order.ShippingProvider,
             TrackingCode = order.Shipment?.TrackingCode,
             ShippingServiceId = order.ShippingServiceId,
@@ -691,6 +735,11 @@ public sealed class ApiOrdersController : ControllerBase
             return ApiOrderError.InvalidShippingMethod();
         }
 
+        if (request.ShippingMethod.Equals("RETIRADA", StringComparison.OrdinalIgnoreCase))
+        {
+            return ApiOrderError.LegacyPickupNotAvailable();
+        }
+
         var requiresDeliveryAddress = !request.ShippingMethod.Equals("RETIRADA", StringComparison.OrdinalIgnoreCase);
         if (requiresDeliveryAddress &&
             (string.IsNullOrWhiteSpace(request.Address) || string.IsNullOrWhiteSpace(request.ZipCode)))
@@ -774,6 +823,9 @@ public sealed class CreateApiOrderRequest
     [Required]
     public string ShippingMethod { get; set; } = string.Empty;
 
+    [StringLength(32)]
+    public string? CombinedDeliveryCode { get; set; }
+
     [StringLength(80)]
     public string? ShippingQuoteId { get; set; }
 
@@ -801,6 +853,21 @@ public sealed class OrderRecoveryResponse
     public string Message { get; init; } = "Se os dados corresponderem, enviaremos um código de recuperação.";
 }
 
+public sealed class CombinedDeliveryValidationRequest
+{
+    [Required, StringLength(32, MinimumLength = 8)]
+    public string Code { get; set; } = string.Empty;
+
+    [Required, EmailAddress, StringLength(180)]
+    public string Email { get; set; } = string.Empty;
+}
+
+public sealed class CombinedDeliveryValidationResponse
+{
+    public bool Valid { get; init; }
+    public string? Code { get; init; }
+}
+
 public sealed class ApiOrderResponse
 {
     public int Id { get; init; }
@@ -814,6 +881,7 @@ public sealed class ApiOrderResponse
     public string? State { get; init; }
     public string ZipCode { get; init; } = string.Empty;
     public string ShippingMethod { get; init; } = string.Empty;
+    public bool IsCombinedDelivery { get; init; }
     public string? ShippingProvider { get; init; }
     public string? TrackingCode { get; init; }
     public string? ShippingServiceId { get; init; }
@@ -924,6 +992,18 @@ public sealed class ApiOrderError
     {
         Code = "missing_delivery_address",
         Message = "Endereço e CEP são obrigatórios para entrega."
+    };
+
+    public static ApiOrderError LegacyPickupNotAvailable() => new()
+    {
+        Code = "legacy_pickup_not_available",
+        Message = "A retirada não está disponível para novos pedidos públicos."
+    };
+
+    public static ApiOrderError CombinedDelivery(string? code) => new()
+    {
+        Code = code ?? "combined_delivery_invalid",
+        Message = "O código de entrega combinada não é válido para este e-mail ou não está disponível."
     };
 
     public static ApiOrderError DestinationAddressTooLong() => new()

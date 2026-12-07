@@ -1,0 +1,81 @@
+@{
+    ViewData["Title"] = "Entregas combinadas";
+    var items = ViewBag.Items as IReadOnlyList<LojaVirtual.Controllers.CombinedDeliveryAdminRow> ?? [];
+    var generatedCode = ViewBag.GeneratedCode as string;
+}
+
+<div class="d-flex align-items-center justify-content-between gap-3 mb-4">
+    <div>
+        <p class="admin-kicker mb-1">Operação comercial</p>
+        <h2 class="h3 mb-1">Entregas combinadas</h2>
+        <p class="text-muted mb-0">Códigos individuais para clientes com acordo prévio.</p>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(generatedCode))
+{
+    <div class="alert alert-success d-flex align-items-center justify-content-between gap-3" role="status">
+        <span>Novo código: <strong id="generated-combined-code">@generatedCode</strong></span>
+        <button type="button" class="btn btn-outline-dark btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('generated-combined-code').textContent)">Copiar código</button>
+    </div>
+}
+
+<div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+        <h3 class="h6">Gerar novo código</h3>
+        <form asp-action="Create" method="post" class="row g-3 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-md-6"><label class="form-label" for="email">E-mail da cliente</label><input class="form-control" id="email" name="email" type="email" required autocomplete="email" /></div>
+            <div class="col-md-3"><label class="form-label" for="validityDays">Validade (dias)</label><input class="form-control" id="validityDays" name="validityDays" type="number" min="1" max="90" value="7" required /></div>
+            <div class="col-md-3"><button class="btn btn-dark w-100" type="submit">Gerar código</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="table-responsive admin-combined-table-shell">
+    <table class="table align-middle admin-table admin-combined-table">
+        <thead><tr><th>Código</th><th>Cliente</th><th>Validade</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var item in items)
+        {
+            var status = item.RevokedAtUtc is not null ? "Revogado" : item.UsedAtUtc is not null ? "Utilizado" : item.ExpiresAtUtc <= DateTime.UtcNow ? "Expirado" : item.ReservedAtUtc is not null ? "Reservado" : "Disponível";
+            var statusClass = status switch
+            {
+                "DisponÃ­vel" => "admin-status--available",
+                "Reservado" => "admin-status--reserved",
+                "Utilizado" => "admin-status--used",
+                "Expirado" => "admin-status--expired",
+                "Revogado" => "admin-status--revoked",
+                _ => "admin-status--default"
+            };
+            statusClass = item.RevokedAtUtc is not null ? "admin-status--revoked" : item.UsedAtUtc is not null ? "admin-status--used" : item.ExpiresAtUtc <= DateTime.UtcNow ? "admin-status--expired" : item.ReservedAtUtc is not null ? "admin-status--reserved" : "admin-status--available";
+            <tr>
+                <td><code id="combined-code-@item.Id">@item.Code</code> <button type="button" class="btn btn-link btn-sm p-0" onclick="navigator.clipboard.writeText(document.getElementById('combined-code-@item.Id').textContent)">Copiar</button></td>
+                <td>@item.Email</td>
+                <td>
+                    @if (item.OrderId is int orderId)
+                    {
+                        <a class="admin-order-link" asp-controller="Orders" asp-action="Details" asp-route-id="@orderId">Pedido #@orderId</a>
+                    }
+                    else
+                    {
+                        <span class="text-muted">NÃ£o associado</span>
+                    }
+                </td>
+                <td>@item.ExpiresAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                <td><span class="admin-status @statusClass"><span class="admin-status__dot" aria-hidden="true"></span>@status</span></td>
+                <td class="text-end">
+                    @if (status is "Disponível" or "Reservado")
+                    {
+                        <form asp-action="Revoke" method="post" class="d-inline">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@item.Id" />
+                            <button class="btn btn-sm btn-outline-danger" type="submit">Revogar</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

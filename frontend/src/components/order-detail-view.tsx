@@ -30,7 +30,6 @@ function paymentStatusMessage(status?: string) {
 }
 
 type TimelineState = "complete" | "current" | "future" | "blocked";
-
 const operationalStages = [
   { status: "Em preparação", label: "Em preparação", description: "Seu pedido está sendo separado e preparado." },
   { status: "Enviado", label: "Enviado", description: "Avisaremos quando o pedido seguir para transporte." },
@@ -49,6 +48,12 @@ function timelineState(order: OrderResponse, index: number): TimelineState {
   if (index < currentIndex) return "complete";
   if (index === currentIndex) return "current";
   return "future";
+}
+
+function deliveryLabel(order: OrderResponse) {
+  if (order.isCombinedDelivery) return "Entrega combinada · frete zero";
+  if (order.shippingMethod === "RETIRADA") return "Retirada";
+  return order.shippingServiceName ? `Entrega convencional · ${order.shippingServiceName}` : "Entrega convencional";
 }
 
 export function OrderDetailView({ reference }: { reference: string }) {
@@ -75,15 +80,12 @@ export function OrderDetailView({ reference }: { reference: string }) {
       window.location.assign(resumed.checkoutUrl);
     } catch (caughtError) {
       setPaymentError(caughtError instanceof Error ? caughtError.message : "Não foi possível retomar o pagamento.");
-    } finally {
-      setResumingPayment(false);
-    }
+    } finally { setResumingPayment(false); }
   }
 
   async function handleCancelOrder() {
     if (!order || cancelling || order.status !== "Pendente") return;
     if (!window.confirm("Cancelar este pedido? O pagamento será verificado antes da atualização do pedido.")) return;
-
     setCancelling(true);
     setCancellationMessage(null);
     setCancellationError(null);
@@ -95,14 +97,10 @@ export function OrderDetailView({ reference }: { reference: string }) {
       setCancellationMessage("Pedido cancelado. O histórico financeiro foi preservado.");
     } catch (caughtError) {
       setCancellationError(caughtError instanceof Error ? caughtError.message : "Não foi possível cancelar o pedido.");
-    } finally {
-      setCancelling(false);
-    }
+    } finally { setCancelling(false); }
   }
 
-  const canPay = order?.status === "Pendente" &&
-    ["CriandoPreferencia", "AguardandoPagamento"].includes(order.paymentStatus ?? "");
-
+  const canPay = order?.status === "Pendente" && ["CriandoPreferencia", "AguardandoPagamento"].includes(order.paymentStatus ?? "");
   const loadOrder = useCallback((showLoading = true) => {
     if (showLoading) setLoading(true);
     setError(false);
@@ -128,10 +126,7 @@ export function OrderDetailView({ reference }: { reference: string }) {
     };
     const interval = window.setInterval(refresh, 30_000);
     document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", refresh);
-    };
+    return () => { window.clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
   }, [loadOrder]);
 
   if (loading) return <div className="cart-message" role="status">Carregando detalhes do pedido...</div>;
@@ -139,26 +134,35 @@ export function OrderDetailView({ reference }: { reference: string }) {
   if (!order) return <div className="cart-message"><span className="catalog-message__eyebrow">Acesso não encontrado</span><h2>Este pedido não está autorizado neste dispositivo.</h2><p>Abra um pedido a partir de “Meus pedidos” ou continue comprando.</p><Link className="hero-cta" href="/pedidos">Voltar para meus pedidos <span>↗</span></Link></div>;
 
   const addressLines = formatOrderAddressLines(order);
-
-  const trackingPanel = (order.shippingProvider || order.trackingCode) ? (
-    <div className="order-detail-card">
-      <div className="order-detail-card__header"><div><p className="eyebrow">Transporte</p><h2>Rastreamento</h2></div></div>
-      {order.shippingProvider && <div className="order-total-line"><span>Transportadora</span><strong>{order.shippingProvider}</strong></div>}
-      {order.trackingCode && <div className="order-total-line"><span>Código de rastreio</span><strong>{order.trackingCode}</strong></div>}
-    </div>
-  ) : null;
+  const blocked = order.status === "Cancelado" || ["Recusado", "Cancelado", "Expirado", "Reembolsado"].includes(order.paymentStatus ?? "");
+  const paymentState = paymentConfirmed(order.paymentStatus) ? "complete" : blocked ? "blocked" : "current";
 
   return (
     <section className="order-detail-shell">
-      <div className="orders-heading"><div><p className="eyebrow">Pedido #{order.id}</p><h1>Acompanhamento</h1></div><div><button className="back-link" type="button" onClick={() => { setRefreshing(true); void loadOrder(false).finally(() => setRefreshing(false)); }} disabled={refreshing}>{refreshing ? "Atualizando..." : "Atualizar"}</button><Link className="back-link" href="/pedidos">← Meus pedidos</Link></div></div>
+      <div className="orders-heading">
+        <div><p className="eyebrow">Pedido #{order.id}</p><h1>Acompanhamento</h1><p className="orders-heading__lead">{formatDate(order.createdAt)} · {deliveryLabel(order)}</p></div>
+        <div className="orders-heading__actions"><button className="back-link" type="button" onClick={() => { setRefreshing(true); void loadOrder(false).finally(() => setRefreshing(false)); }} disabled={refreshing}>{refreshing ? "Atualizando..." : "Atualizar"}</button><Link className="back-link" href="/pedidos">← Meus pedidos</Link></div>
+      </div>
+
       <div className="order-detail-layout">
-        {trackingPanel}
-        <p className="order-note">Status financeiro: {order.paymentStatus ?? "Aguardando confirmação"}</p>
-        {order.status === "Pendente" && <div className="order-payment-action"><button className="back-link" type="button" onClick={handleCancelOrder} disabled={cancelling}>{cancelling ? "Verificando pagamento..." : "Cancelar pedido"}</button>{cancellationMessage && <p className="order-note" role="status">{cancellationMessage}</p>}{cancellationError && <p className="order-note" role="alert">{cancellationError}</p>}</div>}
-        {canPay && <div className="order-payment-action"><button className="cart-button" type="button" onClick={handleResumePayment} disabled={resumingPayment}>{resumingPayment ? "Abrindo Mercado Pago..." : "Pagar agora"}</button>{paymentError && <p className="order-note" role="alert">{paymentError}</p>}</div>}
-        <div className="order-detail-card"><div className="order-detail-card__header"><div><p className="eyebrow">Resumo</p><h2>Pedido #{order.id}</h2></div><strong>{order.status}</strong></div><div className="order-items">{order.items.map((item) => <div className="order-item" key={item.productId}><span>{item.quantity} × {item.productName || `Produto #${item.productId}`}</span><strong>{currency.format(item.subtotal)}</strong></div>)}</div><div className="order-total-line"><span>Subtotal</span><strong>{currency.format(order.subtotal)}</strong></div><div className="order-total-line"><span>Frete{order.shippingServiceName ? ` — ${order.shippingServiceName}` : ""}</span><strong>{currency.format(order.shippingCost)}</strong></div><div className="order-total-line order-total-line--final"><span>Total</span><strong>{currency.format(order.total)}</strong></div></div>
-        {addressLines.length > 0 && <div className="order-detail-card order-address-card"><div className="order-detail-card__header"><div><p className="eyebrow">Entrega</p><h2>Endereço de entrega</h2></div></div><div className="order-address-lines">{addressLines.map((line) => <div key={line}>{line}</div>)}</div></div>}
-        <aside className="order-timeline" aria-label="Linha do tempo do pedido"><p className="eyebrow">Acompanhamento</p><div className={`order-timeline__step is-${paymentConfirmed(order.paymentStatus) ? "complete" : ["Recusado", "Cancelado", "Expirado", "Reembolsado"].includes(order.paymentStatus ?? "") || order.status === "Cancelado" ? "blocked" : "current"}`} aria-current={!paymentConfirmed(order.paymentStatus) ? "step" : undefined}><span aria-hidden="true" /><div><strong>Pagamento confirmado</strong><small>{paymentConfirmed(order.paymentStatus) ? `Pedido registrado em ${formatDate(order.createdAt)}.` : paymentStatusMessage(order.paymentStatus)}</small></div></div>{operationalStages.map((stage, index) => { const state = timelineState(order, index); return <div className={`order-timeline__step is-${state}`} key={stage.status} aria-current={state === "current" ? "step" : undefined}><span aria-hidden="true" /><div><strong>{stage.label}</strong><small>{state === "blocked" ? "Esta etapa não será iniciada para este pedido." : state === "complete" ? "Etapa concluída." : state === "current" ? `Status atual: ${order.status}.` : stage.description}</small></div></div>; })}<p className="order-note">{paymentStatusMessage(order.paymentStatus)}</p></aside>
+        <div className="order-detail-main">
+          <div className="order-detail-card order-summary-card">
+            <div className="order-detail-card__header"><div><p className="eyebrow">Resumo do pedido</p><h2>Pedido #{order.id}</h2></div><span className={`order-status order-status--large ${order.status === "Cancelado" ? "is-negative" : "is-pending"}`}><i aria-hidden="true" />{order.status}</span></div>
+            <div className="order-items">{order.items.map((item) => <div className="order-item" key={item.productId}><div><strong>{item.productName || `Produto #${item.productId}`}</strong><small>{item.quantity} {item.quantity === 1 ? "unidade" : "unidades"} · {currency.format(item.unitPrice)} cada</small></div><strong>{currency.format(item.subtotal)}</strong></div>)}</div>
+            <div className="order-total-line"><span>Subtotal</span><strong>{currency.format(order.subtotal)}</strong></div>
+            <div className="order-total-line"><span>Frete{order.shippingServiceName ? ` · ${order.shippingServiceName}` : ""}</span><strong>{currency.format(order.shippingCost)}</strong></div>
+            <div className="order-total-line order-total-line--final"><span>Total</span><strong>{currency.format(order.total)}</strong></div>
+          </div>
+
+          <div className="order-detail-card order-delivery-card"><div className="order-detail-card__header"><div><p className="eyebrow">Entrega</p><h2>{deliveryLabel(order)}</h2></div></div>{order.isCombinedDelivery ? <p className="order-detail-copy">Seu pedido está vinculado a uma entrega combinada.</p> : addressLines.length > 0 ? <div className="order-address-lines">{addressLines.map((line) => <div key={line}>{line}</div>)}</div> : <p className="order-detail-copy">Endereço de entrega não informado.</p>}</div>
+
+          {(order.shippingProvider || order.trackingCode) && <div className="order-detail-card order-tracking-card"><div className="order-detail-card__header"><div><p className="eyebrow">Transporte</p><h2>Rastreamento</h2></div></div><div className="order-tracking-grid">{order.shippingProvider && <div><span>Transportadora</span><strong>{order.shippingProvider}</strong></div>}{order.trackingCode && <div><span>Código de rastreio</span><strong>{order.trackingCode}</strong></div>}</div></div>}
+
+          {order.status === "Pendente" && <div className="order-payment-action"><button className="back-link" type="button" onClick={handleCancelOrder} disabled={cancelling}>{cancelling ? "Verificando pagamento..." : "Cancelar pedido"}</button>{cancellationMessage && <p className="order-note" role="status">{cancellationMessage}</p>}{cancellationError && <p className="order-note" role="alert">{cancellationError}</p>}</div>}
+          {canPay && <div className="order-payment-action"><button className="cart-button" type="button" onClick={handleResumePayment} disabled={resumingPayment}>{resumingPayment ? "Abrindo Mercado Pago..." : "Pagar agora"}</button>{paymentError && <p className="order-note" role="alert">{paymentError}</p>}</div>}
+        </div>
+
+        <aside className="order-timeline" aria-label="Linha do tempo do pedido"><div className="order-timeline__intro"><p className="eyebrow">Acompanhamento</p><h2>Seu pedido, passo a passo</h2></div><div className={`order-timeline__step is-${paymentState}`} aria-current={paymentState === "current" ? "step" : undefined}><span aria-hidden="true" /><div><strong>Pagamento confirmado</strong><small>{paymentConfirmed(order.paymentStatus) ? `Pedido registrado em ${formatDate(order.createdAt)}.` : paymentStatusMessage(order.paymentStatus)}</small></div></div>{operationalStages.map((stage, index) => { const state = timelineState(order, index); return <div className={`order-timeline__step is-${state}`} key={stage.status} aria-current={state === "current" ? "step" : undefined}><span aria-hidden="true" /><div><strong>{stage.label}</strong><small>{state === "blocked" ? "Esta etapa não será iniciada para este pedido." : state === "complete" ? "Etapa concluída." : state === "current" ? `Status atual: ${order.status}.` : stage.description}</small></div></div>; })}<p className="order-note">{paymentStatusMessage(order.paymentStatus)}</p></aside>
       </div>
     </section>
   );

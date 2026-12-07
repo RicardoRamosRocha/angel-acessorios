@@ -175,6 +175,7 @@ builder.Services.AddHostedService<OrderNotificationOutboxWorker>();
 builder.Services.AddScoped<AdminProvisioningService>();
 builder.Services.AddScoped<IOrderAccessCredentialService, OrderAccessCredentialService>();
 builder.Services.AddScoped<OrderPaymentService>();
+builder.Services.AddScoped<CombinedDeliveryCodeService>();
 builder.Services.AddScoped<IOrderCancellationService, OrderCancellationService>();
 builder.Services.AddScoped<IOrderRecoveryService, OrderRecoveryService>();
 builder.Services.AddSingleton<OrderRecoveryRateLimiter>();
@@ -199,6 +200,16 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 8,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.AddPolicy("combined-delivery-validation", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 12,
                 Window = TimeSpan.FromMinutes(10),
                 QueueLimit = 0,
                 AutoReplenishment = true
