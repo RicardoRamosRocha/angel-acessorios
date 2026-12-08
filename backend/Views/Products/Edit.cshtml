@@ -36,6 +36,9 @@
                     <input type="hidden" name="productId" value="@Model.Id" />
                     <input type="hidden" name="mediaId" value="@media.Id" />
                 </form>
+                <form id="primary-media-form-@media.Id" asp-action="SetPrimaryImage" asp-controller="Products" method="post">@Html.AntiForgeryToken()<input type="hidden" name="productId" value="@Model.Id" /><input type="hidden" name="mediaId" value="@media.Id" /></form>
+                <form id="move-media-up-form-@media.Id" asp-action="MoveMedia" asp-controller="Products" method="post">@Html.AntiForgeryToken()<input type="hidden" name="productId" value="@Model.Id" /><input type="hidden" name="mediaId" value="@media.Id" /><input type="hidden" name="direction" value="up" /></form>
+                <form id="move-media-down-form-@media.Id" asp-action="MoveMedia" asp-controller="Products" method="post">@Html.AntiForgeryToken()<input type="hidden" name="productId" value="@Model.Id" /><input type="hidden" name="mediaId" value="@media.Id" /><input type="hidden" name="direction" value="down" /></form>
             }
         </div>
     }

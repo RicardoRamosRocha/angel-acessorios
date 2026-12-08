@@ -11,7 +11,9 @@
                 foreach (var item in Model)
                 {
                     var image = item.ProductMedias?
-                        .FirstOrDefault(x => x.Type == "image")?.Url;
+                        .Where(x => x.Type == "image")
+                        .OrderByDescending(x => x.IsPrimary).ThenBy(x => x.SortOrder).ThenBy(x => x.Id)
+                        .FirstOrDefault()?.Url;
 
                     <div class="col-md-6 col-lg-4">
 

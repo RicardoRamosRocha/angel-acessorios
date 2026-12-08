@@ -20,6 +20,92 @@ namespace LojaVirtual.Tests;
 public sealed class ProductsControllerTests
 {
     [Fact]
+    public async Task SetPrimaryImage_moves_selected_image_to_first_and_marks_only_it_primary()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.Add(new Product { Id = 42, Name = "Brinco" });
+        context.ProductMedias.AddRange(
+            new ProductMedia { Id = 1, ProductId = 42, Type = "image", Url = "one", SortOrder = 0, IsPrimary = true },
+            new ProductMedia { Id = 2, ProductId = 42, Type = "image", Url = "two", SortOrder = 1 });
+        await context.SaveChangesAsync();
+
+        var controller = CreateController(context, new RecordingStorage());
+        await controller.SetPrimaryImage(42, 2);
+
+        var images = await context.ProductMedias.OrderBy(media => media.SortOrder).ToListAsync();
+        Assert.Equal([2, 1], images.Select(media => media.Id).ToList());
+        Assert.Equal(2, Assert.Single(images, media => media.IsPrimary).Id);
+    }
+
+    [Fact]
+    public async Task MoveMedia_persists_image_order_and_promotes_image_when_moved_to_first()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.Add(new Product { Id = 42, Name = "Brinco" });
+        context.ProductMedias.AddRange(
+            new ProductMedia { Id = 1, ProductId = 42, Type = "image", Url = "one", SortOrder = 0, IsPrimary = true },
+            new ProductMedia { Id = 2, ProductId = 42, Type = "image", Url = "two", SortOrder = 1 },
+            new ProductMedia { Id = 3, ProductId = 42, Type = "image", Url = "three", SortOrder = 2 });
+        await context.SaveChangesAsync();
+
+        var controller = CreateController(context, new RecordingStorage());
+        await controller.MoveMedia(42, 2, "up");
+
+        var images = await context.ProductMedias.OrderBy(media => media.SortOrder).ToListAsync();
+        Assert.Equal([2, 1, 3], images.Select(media => media.Id).ToList());
+        Assert.True(images[0].IsPrimary);
+    }
+
+    [Fact]
+    public async Task Edit_adds_new_images_at_the_end_without_replacing_primary()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.Add(new Product { Id = 42, Name = "Brinco" });
+        context.ProductMedias.AddRange(
+            new ProductMedia { Id = 1, ProductId = 42, Type = "image", Url = "one", SortOrder = 0, IsPrimary = true },
+            new ProductMedia { Id = 2, ProductId = 42, Type = "image", Url = "two", SortOrder = 1 });
+        await context.SaveChangesAsync();
+
+        var controller = CreateController(context, new RecordingStorage());
+        await controller.Edit(42, new Product { Id = 42, Name = "Brinco", IsAvailable = true, IsActive = true },
+            [new FormFile(new MemoryStream([1]), 0, 1, "imageFiles", "new.png") { Headers = new HeaderDictionary(), ContentType = "image/png" }], null);
+
+        var images = await context.ProductMedias.OrderBy(media => media.SortOrder).ToListAsync();
+        Assert.Equal([1, 2, 3], images.Select(media => media.Id).ToList());
+        Assert.Equal(1, Assert.Single(images, media => media.IsPrimary).Id);
+    }
+
+    [Fact]
+    public async Task DeleteMedia_promotes_the_next_image_when_primary_is_deleted()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.Add(new Product { Id = 42, Name = "Brinco" });
+        context.ProductMedias.AddRange(
+            new ProductMedia { Id = 1, ProductId = 42, Type = "image", Url = "one", SortOrder = 0, IsPrimary = true },
+            new ProductMedia { Id = 2, ProductId = 42, Type = "image", Url = "two", SortOrder = 1 });
+        await context.SaveChangesAsync();
+
+        var controller = CreateController(context, new RecordingStorage());
+        await controller.DeleteMedia(42, 1);
+
+        var promoted = await context.ProductMedias.SingleAsync();
+        Assert.Equal(2, promoted.Id);
+        Assert.True(promoted.IsPrimary);
+    }
+
+    [Fact]
     public async Task DeleteMedia_removes_only_the_selected_media_and_keeps_the_edit_page_open()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -194,7 +280,7 @@ public sealed class ProductsControllerTests
         public List<string> DeletedPublicIds { get; } = [];
 
         public Task<StoredImage> UploadAsync(IFormFile file, string folder, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(new StoredImage($"/images/products/{file.FileName}", $"local:/{file.FileName}"));
 
         public Task DeleteAsync(string publicId, CancellationToken cancellationToken = default)
         {

@@ -38,7 +38,7 @@
             {
                 foreach (var product in Model)
                 {
-                    var image = product.ProductMedias?.FirstOrDefault(media => media.Type == "image");
+                    var image = product.ProductMedias?.Where(media => media.Type == "image").OrderByDescending(media => media.IsPrimary).ThenBy(media => media.SortOrder).ThenBy(media => media.Id).FirstOrDefault();
                     <tr>
                         <td>
                             <div class="d-flex align-items-center gap-3">

@@ -52,7 +52,7 @@ namespace LojaVirtual.Controllers
                     Price = product.Price,
                     Quantity = 1,
                     ImageUrl = product.ProductMedias
-                        .FirstOrDefault(x => x.Type == "image")?.Url
+                        .Where(x => x.Type == "image").OrderByDescending(x => x.IsPrimary).ThenBy(x => x.SortOrder).ThenBy(x => x.Id).FirstOrDefault()?.Url
                 });
             }
 

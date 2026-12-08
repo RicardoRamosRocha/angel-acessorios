@@ -29,12 +29,12 @@ public class ProductsController : Controller
         _logger = logger ?? NullLogger<ProductsController>.Instance;
     }
 
-    public async Task<IActionResult> Index() => View(await _context.Products.Include(p => p.ProductMedias).ToListAsync());
+    public async Task<IActionResult> Index() => View(await _context.Products.Include(p => p.ProductMedias.OrderBy(media => media.SortOrder).ThenBy(media => media.Id)).ToListAsync());
 
     public async Task<IActionResult> Details(int? id)
     {
         if (id is null) return NotFound();
-        var product = await _context.Products.Include(p => p.Category).Include(p => p.ProductMedias).FirstOrDefaultAsync(p => p.Id == id);
+        var product = await _context.Products.Include(p => p.Category).Include(p => p.ProductMedias.OrderBy(media => media.SortOrder).ThenBy(media => media.Id)).FirstOrDefaultAsync(p => p.Id == id);
         if (product is null) return NotFound();
         ViewBag.RelatedProducts = await _context.Products.Include(p => p.ProductMedias).Where(p => p.CategoryId == product.CategoryId && p.Id != product.Id).Take(4).ToListAsync();
         return View(product);
@@ -85,7 +85,7 @@ public class ProductsController : Controller
     public async Task<IActionResult> Edit(int? id)
     {
         if (id is null) return NotFound();
-        var product = await _context.Products.Include(p => p.ProductMedias).FirstOrDefaultAsync(p => p.Id == id);
+        var product = await _context.Products.Include(p => p.ProductMedias.OrderBy(media => media.SortOrder).ThenBy(media => media.Id)).FirstOrDefaultAsync(p => p.Id == id);
         if (product is null) return NotFound();
         await PopulateCategoriesAsync(product.CategoryId);
         return View(product);
@@ -95,7 +95,7 @@ public class ProductsController : Controller
     public async Task<IActionResult> Edit(int id, Product product, List<IFormFile>? imageFiles, List<IFormFile>? videoFiles)
     {
         if (!ModelState.IsValid) { await PopulateCategoriesAsync(product.CategoryId); return View(product); }
-        var existing = await _context.Products.Include(p => p.ProductMedias).FirstOrDefaultAsync(p => p.Id == id);
+        var existing = await _context.Products.Include(p => p.ProductMedias.OrderBy(media => media.SortOrder).ThenBy(media => media.Id)).FirstOrDefaultAsync(p => p.Id == id);
         if (existing is null) return NotFound();
         await using var transaction = await _context.Database.BeginTransactionAsync();
         var uploaded = new List<StoredImage>();
@@ -161,9 +161,17 @@ public class ProductsController : Controller
 
         try
         {
+            var wasPrimaryImage = media.Type == "image" && media.IsPrimary;
             if (!await HasOtherMediaReferenceAsync(media)) await DeleteMediaAssetAsync(media);
             _context.ProductMedias.Remove(media);
             await _context.SaveChangesAsync();
+            if (wasPrimaryImage)
+            {
+                var nextImage = await _context.ProductMedias
+                    .Where(item => item.ProductId == productId && item.Type == "image")
+                    .OrderBy(item => item.SortOrder).ThenBy(item => item.Id).FirstOrDefaultAsync();
+                if (nextImage is not null) { await SetPrimaryImageAsync(productId, nextImage); await _context.SaveChangesAsync(); }
+            }
             TempData["SuccessMessage"] = "Mídia removida com sucesso.";
         }
         catch (ImageStorageException exception)
@@ -172,6 +180,38 @@ public class ProductsController : Controller
             TempData["ErrorMessage"] = "Não foi possível remover a mídia. Tente novamente.";
         }
 
+        return RedirectToAction(nameof(Edit), new { id = productId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetPrimaryImage(int productId, int mediaId)
+    {
+        var media = await _context.ProductMedias.SingleOrDefaultAsync(item => item.Id == mediaId && item.ProductId == productId && item.Type == "image");
+        if (media is null) { TempData["ErrorMessage"] = "A imagem selecionada não pertence a este produto."; return RedirectToAction(nameof(Edit), new { id = productId }); }
+        await SetPrimaryImageAsync(productId, media);
+        await _context.SaveChangesAsync();
+        TempData["SuccessMessage"] = "Imagem principal definida com sucesso.";
+        return RedirectToAction(nameof(Edit), new { id = productId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> MoveMedia(int productId, int mediaId, string direction)
+    {
+        var media = await _context.ProductMedias.SingleOrDefaultAsync(item => item.Id == mediaId && item.ProductId == productId && item.Type == "image");
+        if (media is null) { TempData["ErrorMessage"] = "A imagem selecionada não pertence a este produto."; return RedirectToAction(nameof(Edit), new { id = productId }); }
+        var images = await _context.ProductMedias.Where(item => item.ProductId == productId && item.Type == "image").OrderBy(item => item.SortOrder).ThenBy(item => item.Id).ToListAsync();
+        var index = images.FindIndex(item => item.Id == mediaId);
+        var targetIndex = direction == "up" ? index - 1 : direction == "down" ? index + 1 : index;
+        if (targetIndex >= 0 && targetIndex < images.Count)
+        {
+            var moved = images[index];
+            images.RemoveAt(index);
+            images.Insert(targetIndex, moved);
+            if (targetIndex == 0) { foreach (var image in images) image.IsPrimary = false; images[targetIndex].IsPrimary = true; }
+            for (var order = 0; order < images.Count; order++) images[order].SortOrder = order;
+            await _context.SaveChangesAsync();
+            TempData["SuccessMessage"] = "Ordem da galeria atualizada.";
+        }
         return RedirectToAction(nameof(Edit), new { id = productId });
     }
 
@@ -195,7 +235,28 @@ public class ProductsController : Controller
 
     private void AddImageMedia(int productId, IEnumerable<StoredImage> images)
     {
-        foreach (var image in images) _context.ProductMedias.Add(new ProductMedia { ProductId = productId, Url = image.Url, Type = "image" });
+        var existingImages = _context.ProductMedias.Any(media => media.ProductId == productId && media.Type == "image");
+        var nextOrder = _context.ProductMedias.Where(media => media.ProductId == productId).Select(media => (int?)media.SortOrder).Max() ?? -1;
+        foreach (var image in images)
+        {
+            var media = new ProductMedia { ProductId = productId, Url = image.Url, Type = "image", SortOrder = ++nextOrder, IsPrimary = !existingImages };
+            existingImages = true;
+            _context.ProductMedias.Add(media);
+        }
+    }
+
+    private async Task SetPrimaryImageAsync(int productId, ProductMedia selected)
+    {
+        var images = await _context.ProductMedias.Where(item => item.ProductId == productId && item.Type == "image").OrderBy(item => item.SortOrder).ThenBy(item => item.Id).ToListAsync();
+        var selectedIndex = images.FindIndex(item => item.Id == selected.Id);
+        if (selectedIndex < 0) return;
+        images.RemoveAt(selectedIndex);
+        images.Insert(0, selected);
+        for (var index = 0; index < images.Count; index++)
+        {
+            images[index].SortOrder = index;
+            images[index].IsPrimary = index == 0;
+        }
     }
 
     private void AddVideoMedia(int productId, IEnumerable<IFormFile>? files, ICollection<string> createdFiles)

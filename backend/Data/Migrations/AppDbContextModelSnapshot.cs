@@ -787,6 +787,12 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
                     b.Property<int>("ProductId")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasColumnType("text");
@@ -798,6 +804,8 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
                     b.HasKey("Id");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductId", "SortOrder");
 
                     b.ToTable("ProductMedias");
                 });

@@ -49,6 +49,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
 
         modelBuilder.Entity<Product>().Property(product => product.SupplierReferencePrice).HasPrecision(18, 2);
         modelBuilder.Entity<OrderItem>().Property(item => item.CommercialCost).HasPrecision(18, 2);
+        modelBuilder.Entity<ProductMedia>().HasIndex(media => new { media.ProductId, media.SortOrder });
 
         modelBuilder.Entity<Order>()
             .HasIndex(order => order.IdempotencyKey)

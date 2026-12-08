@@ -2,8 +2,8 @@
 
 @{
     ViewData["Title"] = "Detalhes do produto";
-    var medias = Model.ProductMedias?.ToList() ?? new List<LojaVirtual.Models.ProductMedia>();
-    var primaryMedia = medias.FirstOrDefault(media => media.Type == "image") ?? medias.FirstOrDefault();
+    var medias = Model.ProductMedias?.OrderBy(media => media.SortOrder).ThenBy(media => media.Id).ToList() ?? new List<LojaVirtual.Models.ProductMedia>();
+    var primaryMedia = medias.Where(media => media.Type == "image").OrderByDescending(media => media.IsPrimary).ThenBy(media => media.SortOrder).ThenBy(media => media.Id).FirstOrDefault() ?? medias.FirstOrDefault();
     var additionalMedias = primaryMedia is null
         ? medias
         : medias.Where(media => media.Id != primaryMedia.Id).ToList();

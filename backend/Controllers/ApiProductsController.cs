@@ -42,14 +42,16 @@ public class ApiProductsController : ControllerBase
                 IsFeatured = product.IsFeatured,
                 IsNewCollection = product.IsNewCollection,
                 IsBestSeller = product.IsBestSeller,
-                ImageUrl = product.ImageUrl,
+                ImageUrl = product.ProductMedias.Where(media => media.Type == "image").OrderByDescending(media => media.IsPrimary).ThenBy(media => media.SortOrder).ThenBy(media => media.Id).Select(media => media.Url).FirstOrDefault() ?? product.ImageUrl,
                 VideoUrl = product.VideoUrl,
                 ImageUrls = product.ProductMedias
                     .Where(media => media.Type == "image")
+                    .OrderByDescending(media => media.IsPrimary).ThenBy(media => media.SortOrder).ThenBy(media => media.Id)
                     .Select(media => media.Url)
                     .ToList(),
                 VideoUrls = product.ProductMedias
                     .Where(media => media.Type == "video")
+                    .OrderBy(media => media.SortOrder).ThenBy(media => media.Id)
                     .Select(media => media.Url)
                     .ToList()
             })
@@ -84,14 +86,16 @@ public class ApiProductsController : ControllerBase
                 IsFeatured = product.IsFeatured,
                 IsNewCollection = product.IsNewCollection,
                 IsBestSeller = product.IsBestSeller,
-                ImageUrl = product.ImageUrl,
+                ImageUrl = product.ProductMedias.Where(media => media.Type == "image").OrderByDescending(media => media.IsPrimary).ThenBy(media => media.SortOrder).ThenBy(media => media.Id).Select(media => media.Url).FirstOrDefault() ?? product.ImageUrl,
                 VideoUrl = product.VideoUrl,
                 ImageUrls = product.ProductMedias
                     .Where(media => media.Type == "image")
+                    .OrderByDescending(media => media.IsPrimary).ThenBy(media => media.SortOrder).ThenBy(media => media.Id)
                     .Select(media => media.Url)
                     .ToList(),
                 VideoUrls = product.ProductMedias
                     .Where(media => media.Type == "video")
+                    .OrderBy(media => media.SortOrder).ThenBy(media => media.Id)
                     .Select(media => media.Url)
                     .ToList()
             })
