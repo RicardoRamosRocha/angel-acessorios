@@ -147,15 +147,50 @@ public class ProductsController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteMedia(int id)
+    public async Task<IActionResult> DeleteMedia(int productId, int mediaId)
     {
-        var media = await _context.ProductMedias.FirstOrDefaultAsync(x => x.Id == id);
-        if (media is null) return NotFound();
-        var productId = media.ProductId;
-        await DeleteMediaAssetAsync(media);
-        _context.ProductMedias.Remove(media);
-        await _context.SaveChangesAsync();
+        if (!await _context.Products.AnyAsync(product => product.Id == productId)) return NotFound();
+
+        var media = await _context.ProductMedias
+            .SingleOrDefaultAsync(item => item.Id == mediaId && item.ProductId == productId);
+        if (media is null)
+        {
+            TempData["ErrorMessage"] = "A mídia selecionada não pertence a este produto ou já foi removida.";
+            return RedirectToAction(nameof(Edit), new { id = productId });
+        }
+
+        try
+        {
+            if (!await HasOtherMediaReferenceAsync(media)) await DeleteMediaAssetAsync(media);
+            _context.ProductMedias.Remove(media);
+            await _context.SaveChangesAsync();
+            TempData["SuccessMessage"] = "Mídia removida com sucesso.";
+        }
+        catch (ImageStorageException exception)
+        {
+            _logger.LogError(exception, "Falha ao remover a mídia {MediaId} do produto {ProductId}.", mediaId, productId);
+            TempData["ErrorMessage"] = "Não foi possível remover a mídia. Tente novamente.";
+        }
+
         return RedirectToAction(nameof(Edit), new { id = productId });
+    }
+
+    private async Task<bool> HasOtherMediaReferenceAsync(ProductMedia media)
+    {
+        var otherUrls = await _context.ProductMedias
+            .AsNoTracking()
+            .Where(item => item.Id != media.Id && item.Type == media.Type)
+            .Select(item => item.Url)
+            .ToListAsync();
+
+        if (media.Type == "image" && TryGetManagedPublicId(media.Url, out var publicId))
+        {
+            return otherUrls.Any(url =>
+                TryGetManagedPublicId(url, out var otherPublicId)
+                && string.Equals(publicId, otherPublicId, StringComparison.Ordinal));
+        }
+
+        return otherUrls.Any(url => string.Equals(url, media.Url, StringComparison.Ordinal));
     }
 
     private void AddImageMedia(int productId, IEnumerable<StoredImage> images)

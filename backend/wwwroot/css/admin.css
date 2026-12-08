@@ -139,6 +139,7 @@ textarea.product-form-control { min-height: 112px; resize: vertical; }
 .product-form-gallery__item { background: #f5eeea; border: 1px solid var(--admin-line); border-radius: 10px; overflow: hidden; padding: 8px; }
 .product-form-gallery__item img, .product-form-gallery__item video { aspect-ratio: 1; background: #eadfd7; display: block; object-fit: cover; width: 100%; }
 .product-form-gallery__remove { background: transparent; border: 0; color: #a33d37; font-size: 11px; margin-top: 7px; padding: 4px 0; }
+.product-form-delete-forms { display: none; }
 .product-form-flags { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .product-form-flag { align-items: flex-start; background: #fbf8f5; border: 1px solid var(--admin-line); border-radius: 10px; cursor: pointer; display: flex; gap: 11px; padding: 14px; }
 .product-form-flag:has(input:checked) { background: #f7eee5; border-color: #c9ad8b; }
