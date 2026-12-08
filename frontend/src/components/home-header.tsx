@@ -2,7 +2,8 @@
 
 import { ChevronRight, ClipboardList, CreditCard, Gem, Home, Menu, ShoppingBag, X } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { fetchCart } from "@/lib/cart-client";
 import { getCartQuantity } from "@/lib/cart-summary";
 import { getAnnouncementBanner } from "@/lib/api";
@@ -17,9 +18,33 @@ const menuItems = [
 ] as const;
 
 export function HomeHeader({ currentPath = "" }: { currentPath?: string }) {
+  const pathname = usePathname();
+  const headerShellRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartQuantity, setCartQuantity] = useState(0);
   const [announcement, setAnnouncement] = useState<{ isActive: boolean; message: string } | null>(null);
+  const activePath = currentPath || pathname;
+
+  useEffect(() => {
+    const shell = headerShellRef.current;
+    if (!shell) return;
+
+    const updateHeaderHeight = () => {
+      document.documentElement.style.setProperty(
+        "--public-header-height",
+        `${shell.getBoundingClientRect().height}px`,
+      );
+    };
+
+    updateHeaderHeight();
+    const observer = new ResizeObserver(updateHeaderHeight);
+    observer.observe(shell);
+
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty("--public-header-height");
+    };
+  }, []);
 
   useEffect(() => {
     getAnnouncementBanner().then(setAnnouncement);
@@ -57,7 +82,7 @@ export function HomeHeader({ currentPath = "" }: { currentPath?: string }) {
   }
 
   return (
-    <>
+    <div className="public-header-shell" ref={headerShellRef}>
       {announcement?.isActive && announcement.message ? (
         <div
           aria-label={announcement.message}
@@ -106,7 +131,7 @@ export function HomeHeader({ currentPath = "" }: { currentPath?: string }) {
               <p className="home-menu__eyebrow">Angel Acessórios</p>
               {menuItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = currentPath === item.href || (item.href === "/colecao" && currentPath.startsWith("/produtos/"));
+                const isActive = activePath === item.href || (item.href === "/colecao" && activePath.startsWith("/produtos/"));
 
                 return (
                   <Link
@@ -128,6 +153,6 @@ export function HomeHeader({ currentPath = "" }: { currentPath?: string }) {
           </div>
         )}
       </header>
-    </>
+    </div>
   );
 }

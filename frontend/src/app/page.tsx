@@ -2,7 +2,6 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CollectionCatalog, ProductGridFallback } from "@/components/collection-catalog";
 import { HeroVideo } from "@/components/hero-video";
-import { HomeHeader } from "@/components/home-header";
 
 const backendUrl = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 const institutionalVideoUrl = backendUrl
@@ -15,8 +14,6 @@ const institutionalVideoPoster = backendUrl
 export default function Home() {
   return (
     <main className="home-page">
-      <HomeHeader currentPath="/" />
-
       <section className="home-hero" id="inicio">
         <div className="home-hero__media">
           {/* eslint-disable-next-line @next/next/no-img-element */}
