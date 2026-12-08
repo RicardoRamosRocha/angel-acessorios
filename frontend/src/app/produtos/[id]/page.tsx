@@ -6,7 +6,6 @@ import { connection } from "next/server";
 import { getProduct, resolveMediaUrl } from "@/lib/api";
 import type { Product } from "@/lib/types";
 import { AddToCartButton } from "@/components/add-to-cart-button";
-import { HomeHeader } from "@/components/home-header";
 import { ProductGallery } from "@/components/product-gallery";
 
 type ProductPageProps = {
@@ -67,7 +66,6 @@ async function ProductDetailsContent({ params }: ProductPageProps) {
   if (result.unavailable || !result.product) {
     return (
       <main className="product-page product-page--message">
-        <Link className="back-link" href="/colecao">← Voltar à coleção</Link>
         <div className="catalog-message">
           <span className="catalog-message__eyebrow">Conexão indisponível</span>
           <h1>Não conseguimos carregar este produto.</h1>
@@ -85,8 +83,6 @@ async function ProductDetailsContent({ params }: ProductPageProps) {
   return (
     <main className="product-page">
       <div className="product-page__inner">
-        <Link className="back-link" href="/colecao">← Voltar à coleção</Link>
-
         <div className="product-detail">
           <ProductGallery images={images} productName={product.name} />
 
@@ -128,7 +124,11 @@ async function ProductDetailsContent({ params }: ProductPageProps) {
 export default function ProductDetailsPage(props: ProductPageProps) {
   return (
     <>
-      <HomeHeader currentPath="/produtos/" />
+      <div className="product-page__backbar-shell">
+        <div className="product-page__backbar">
+          <Link className="back-link" href="/colecao">← Voltar à coleção</Link>
+        </div>
+      </div>
       <Suspense fallback={<ProductDetailsFallback />}>
         <ProductDetailsContent {...props} />
       </Suspense>
