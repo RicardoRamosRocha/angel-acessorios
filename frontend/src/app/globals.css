@@ -461,12 +461,41 @@ h2 { font-family: Georgia, "Times New Roman", serif; font-size: clamp(38px, 5vw,
   .home-hero__overlay h1 { font-size: 42px; }
 }
 
+/* Featured collection CTA: intentionally scoped to the Home section. */
+.home-featured-section .section-heading { align-items: end; gap: 24px; margin-bottom: 24px; }
+.home-featured-section .collection-link {
+  align-items: center;
+  background: var(--gold);
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  color: var(--paper);
+  display: inline-flex;
+  font-size: 11px;
+  font-weight: 500;
+  gap: 16px;
+  justify-content: center;
+  letter-spacing: .12em;
+  min-height: 44px;
+  padding: 10px 16px;
+  text-transform: uppercase;
+  transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+.home-featured-section .collection-link span { color: inherit; font-size: 19px; line-height: 1; }
+.home-featured-section .collection-link:hover { background: #9f753f; border-color: #9f753f; color: var(--paper); }
+.home-featured-section .collection-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; box-shadow: 0 0 0 5px rgba(183,140,85,.16); }
+.home-featured-section .collection-link:active { transform: translateY(1px); }
+
+@media (max-width: 700px) {
+  .home-featured-section .section-heading { align-items: stretch; gap: 14px; margin-bottom: 20px; }
+  .home-featured-section .collection-link { font-size: 10px; gap: 12px; letter-spacing: .1em; width: 100%; }
+}
+
 /* Final mobile refinement: keep desktop scales unchanged. */
 @media (max-width: 700px) {
   .home-featured-section { padding: 44px 20px 34px; }
-  .home-featured-section .section-heading { gap: 10px; margin-bottom: 14px; }
+  .home-featured-section .section-heading { gap: 14px; margin-bottom: 20px; }
   .home-featured-section .section-heading h2 { font-family: Arial, Helvetica, sans-serif; font-size: clamp(15px, 4.25vw, 18px); font-weight: 500; letter-spacing: .09em; line-height: 1.15; text-transform: uppercase; white-space: nowrap; }
-  .home-featured-section .collection-link { font-size: 9px; gap: 8px; letter-spacing: .1em; padding-bottom: 5px; }
+  .home-featured-section .collection-link { font-size: 10px; gap: 12px; letter-spacing: .1em; padding: 10px 16px; }
   .home-featured-section .featured-carousel { padding-bottom: 6px; }
   .home-page .editorial-video { padding: 0 20px 42px; }
   .home-page .editorial-video__media { box-shadow: 5px 5px 0 rgba(183,140,85,.16); }

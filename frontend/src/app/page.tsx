@@ -40,7 +40,7 @@ export default function Home() {
             <h2>Essenciais para brilhar</h2>
           </div>
           <Link className="collection-link" href="/colecao">
-            Ver toda a coleção <span aria-hidden="true">↗</span>
+            Ver toda a coleção <span aria-hidden="true">→</span>
           </Link>
         </div>
         <Suspense fallback={<ProductGridFallback />}>
