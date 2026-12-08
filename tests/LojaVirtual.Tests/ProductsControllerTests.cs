@@ -10,6 +10,9 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using System.Net.Http;
+using Microsoft.AspNetCore.WebUtilities;
 using Xunit;
 
 namespace LojaVirtual.Tests;
@@ -17,7 +20,7 @@ namespace LojaVirtual.Tests;
 public sealed class ProductsControllerTests
 {
     [Fact]
-    public async Task DeleteMedia_removes_media_and_redirects_to_its_product_edit_page()
+    public async Task DeleteMedia_removes_only_the_selected_media_and_keeps_the_edit_page_open()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -29,20 +32,129 @@ public sealed class ProductsControllerTests
             Id = 7,
             ProductId = 42,
             Type = "image",
-            Url = "https://res.cloudinary.com/vnrcuol7/image/upload/v123/angel-acessorios/products/42/photo.png"
+            Url = "https://res.cloudinary.com/vnrcuol7/image/upload/v123/angel-acessorios/products/42/first.png"
+        });
+        context.ProductMedias.Add(new ProductMedia
+        {
+            Id = 8,
+            ProductId = 42,
+            Type = "image",
+            Url = "https://res.cloudinary.com/vnrcuol7/image/upload/v123/angel-acessorios/products/42/second.png"
+        });
+        context.ProductMedias.Add(new ProductMedia
+        {
+            Id = 9,
+            ProductId = 42,
+            Type = "image",
+            Url = "https://res.cloudinary.com/vnrcuol7/image/upload/v123/angel-acessorios/products/42/third.png"
         });
         await context.SaveChangesAsync();
 
         var storage = new RecordingStorage();
         var controller = CreateController(context, storage);
 
-        var result = await controller.DeleteMedia(7);
+        var result = await controller.DeleteMedia(42, 8);
 
         var redirect = Assert.IsType<RedirectToActionResult>(result);
         Assert.Equal(nameof(ProductsController.Edit), redirect.ActionName);
         Assert.Equal(42, redirect.RouteValues!["id"]);
+        Assert.Null(await context.ProductMedias.SingleOrDefaultAsync(media => media.Id == 8));
+        Assert.Equal([7, 9], await context.ProductMedias.OrderBy(media => media.Id).Select(media => media.Id).ToListAsync());
+        Assert.Equal("angel-acessorios/products/42/second", Assert.Single(storage.DeletedPublicIds));
+        Assert.Equal("Mídia removida com sucesso.", controller.TempData["SuccessMessage"]);
+
+        await controller.DeleteMedia(42, 7);
+
+        Assert.Equal([9], await context.ProductMedias.OrderBy(media => media.Id).Select(media => media.Id).ToListAsync());
+        Assert.Equal(["angel-acessorios/products/42/second", "angel-acessorios/products/42/first"], storage.DeletedPublicIds);
+    }
+
+    [Fact]
+    public async Task DeleteMedia_rejects_a_media_id_that_belongs_to_another_product()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.AddRange(new Product { Id = 41, Name = "Outro" }, new Product { Id = 42, Name = "Brinco" });
+        context.ProductMedias.Add(new ProductMedia { Id = 8, ProductId = 41, Type = "image", Url = "https://res.cloudinary.com/vnrcuol7/image/upload/angel-acessorios/products/41/other.png" });
+        await context.SaveChangesAsync();
+
+        var storage = new RecordingStorage();
+        var controller = CreateController(context, storage);
+
+        var result = await controller.DeleteMedia(42, 8);
+
+        var redirect = Assert.IsType<RedirectToActionResult>(result);
+        Assert.Equal(42, redirect.RouteValues!["id"]);
+        Assert.NotNull(await context.ProductMedias.SingleOrDefaultAsync(media => media.Id == 8));
+        Assert.Empty(storage.DeletedPublicIds);
+        Assert.Equal("A mídia selecionada não pertence a este produto ou já foi removida.", controller.TempData["ErrorMessage"]);
+    }
+
+    [Fact]
+    public async Task DeleteMedia_does_not_delete_a_cloudinary_asset_still_referenced_by_another_media()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.Add(new Product { Id = 42, Name = "Brinco" });
+        const string firstUrl = "https://res.cloudinary.com/vnrcuol7/image/upload/v123/angel-acessorios/products/42/shared.png";
+        const string secondReference = "https://res.cloudinary.com/vnrcuol7/image/upload/v456/angel-acessorios/products/42/shared.png";
+        context.ProductMedias.AddRange(
+            new ProductMedia { Id = 7, ProductId = 42, Type = "image", Url = firstUrl },
+            new ProductMedia { Id = 8, ProductId = 42, Type = "image", Url = secondReference });
+        await context.SaveChangesAsync();
+
+        var storage = new RecordingStorage();
+        var controller = CreateController(context, storage);
+
+        await controller.DeleteMedia(42, 7);
+
         Assert.Null(await context.ProductMedias.SingleOrDefaultAsync(media => media.Id == 7));
-        Assert.Equal("angel-acessorios/products/42/photo", Assert.Single(storage.DeletedPublicIds));
+        Assert.NotNull(await context.ProductMedias.SingleOrDefaultAsync(media => media.Id == 8));
+        Assert.Empty(storage.DeletedPublicIds);
+    }
+
+    [Fact]
+    public async Task DeleteMedia_accepts_form_encoded_ids_for_two_consecutive_requests()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+        context.Products.Add(new Product { Id = 42, Name = "Brinco" });
+        context.ProductMedias.AddRange(
+            new ProductMedia { Id = 7, ProductId = 42, Type = "image", Url = "/images/products/first.png" },
+            new ProductMedia { Id = 8, ProductId = 42, Type = "image", Url = "/images/products/second.png" },
+            new ProductMedia { Id = 9, ProductId = 42, Type = "image", Url = "/images/products/third.png" });
+        await context.SaveChangesAsync();
+
+        var controller = CreateController(context, new RecordingStorage());
+
+        static async Task<(int ProductId, int MediaId)> ReadFormIdsAsync(int productId, int mediaId)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/Products/DeleteMedia")
+            {
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["productId"] = productId.ToString(),
+                    ["mediaId"] = mediaId.ToString()
+                })
+            };
+            var values = QueryHelpers.ParseQuery(await request.Content.ReadAsStringAsync());
+            return (int.Parse(values["productId"]!), int.Parse(values["mediaId"]!));
+        }
+
+        var firstRequest = await ReadFormIdsAsync(42, 7);
+        var firstResult = await controller.DeleteMedia(firstRequest.ProductId, firstRequest.MediaId);
+        var secondRequest = await ReadFormIdsAsync(42, 8);
+        var secondResult = await controller.DeleteMedia(secondRequest.ProductId, secondRequest.MediaId);
+
+        Assert.Equal(42, Assert.IsType<RedirectToActionResult>(firstResult).RouteValues!["id"]);
+        Assert.Equal(42, Assert.IsType<RedirectToActionResult>(secondResult).RouteValues!["id"]);
+        Assert.Equal([9], await context.ProductMedias.OrderBy(media => media.Id).Select(media => media.Id).ToListAsync());
     }
 
     [Fact]
@@ -59,12 +171,23 @@ public sealed class ProductsControllerTests
             .UseSqlite(connection)
             .Options);
 
-    private static ProductsController CreateController(AppDbContext context, RecordingStorage storage) =>
-        new(
+    private static ProductsController CreateController(AppDbContext context, RecordingStorage storage)
+    {
+        var controller = new ProductsController(
             context,
             new TestWebHostEnvironment(),
             new ProductImageService(storage),
             Options.Create(new CloudinaryOptions { CloudName = "vnrcuol7" }));
+        controller.TempData = new TempDataDictionary(new DefaultHttpContext(), new RecordingTempDataProvider());
+        return controller;
+    }
+
+    private sealed class RecordingTempDataProvider : ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+
+        public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
+    }
 
     private sealed class RecordingStorage : IImageStorage
     {

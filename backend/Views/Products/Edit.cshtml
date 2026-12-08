@@ -7,12 +7,38 @@
 
 <div class="product-form-page">
     <div class="product-form-intro"><p class="admin-kicker mb-1">Catálogo</p><p class="product-form-intro__text">Ajuste o cadastro e mantenha a apresentação da peça impecável.</p></div>
+    @if (TempData["SuccessMessage"] is string successMessage)
+    {
+        <div class="alert alert-success" role="status">@successMessage</div>
+    }
+    @if (TempData["ErrorMessage"] is string errorMessage)
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage</div>
+    }
     <form asp-action="Edit" asp-route-id="@Model.Id" method="post" enctype="multipart/form-data">
         @Html.AntiForgeryToken()
         <input type="hidden" asp-for="Id" />
         <div asp-validation-summary="ModelOnly" class="product-form-validation"></div>
         <partial name="_ProductFormFields" model="Model" />
     </form>
+
+    @if (Model.ProductMedias != null && Model.ProductMedias.Any())
+    {
+        <div class="product-form-delete-forms" aria-hidden="true">
+            @foreach (var media in Model.ProductMedias)
+            {
+                <form id="delete-media-form-@media.Id"
+                      asp-action="DeleteMedia"
+                      asp-controller="Products"
+                      method="post"
+                      data-delete-media-form>
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="productId" value="@Model.Id" />
+                    <input type="hidden" name="mediaId" value="@media.Id" />
+                </form>
+            }
+        </div>
+    }
 </div>
 
 @section Scripts {
