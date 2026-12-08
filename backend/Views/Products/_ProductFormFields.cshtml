@@ -1,0 +1,52 @@
+@model LojaVirtual.Models.Product
+
+@{
+    var isEdit = ViewData["IsEdit"] is true;
+}
+
+<div class="product-form-sections" data-product-form>
+    <section class="product-form-section">
+        <div class="product-form-section__heading"><span class="product-form-section__number">01</span><div><p class="admin-kicker mb-1">Base do catálogo</p><h2>Informações do produto</h2></div></div>
+        <div class="product-form-grid">
+            <div class="product-form-field product-form-field--wide"><label asp-for="Name" class="product-form-label">Nome do produto</label><input asp-for="Name" class="form-control product-form-control" placeholder="Ex.: Colar Espírito Santo" autocomplete="off" /><span asp-validation-for="Name" class="product-form-error"></span></div>
+            <div class="product-form-field"><label asp-for="CategoryId" class="product-form-label">Categoria</label><select asp-for="CategoryId" asp-items="ViewBag.CategoryId" class="form-select product-form-control"><option value="">Selecione uma categoria</option></select><span asp-validation-for="CategoryId" class="product-form-error"></span></div>
+            <div class="product-form-field product-form-field--wide"><label asp-for="Description" class="product-form-label">Descrição</label><textarea asp-for="Description" class="form-control product-form-control" rows="4" placeholder="Conte a história e os detalhes deste produto."></textarea><span asp-validation-for="Description" class="product-form-error"></span></div>
+        </div>
+    </section>
+
+    <section class="product-form-section">
+        <div class="product-form-section__heading"><span class="product-form-section__number">02</span><div><p class="admin-kicker mb-1">Formação do preço</p><h2>Informações comerciais</h2></div></div>
+        <div class="product-form-grid product-form-grid--commercial">
+            <div class="product-form-field"><label asp-for="Price" class="product-form-label">Preço de venda</label><div class="product-form-input-prefix"><span>R$</span><input asp-for="Price" type="number" step="0.01" min="0" class="form-control product-form-control" data-product-price inputmode="decimal" /></div><span asp-validation-for="Price" class="product-form-error"></span></div>
+            <div class="product-form-field"><label asp-for="SupplierReferencePrice" class="product-form-label">Preço de referência</label><div class="product-form-input-prefix"><span>R$</span><input asp-for="SupplierReferencePrice" type="number" step="0.01" min="0" class="form-control product-form-control" data-reference-price inputmode="decimal" /></div><span asp-validation-for="SupplierReferencePrice" class="product-form-error"></span></div>
+            <div class="product-form-field"><label asp-for="SupplierName" class="product-form-label">Fornecedor</label><input asp-for="SupplierName" class="form-control product-form-control" placeholder="Nome do fornecedor" autocomplete="organization" /></div>
+            <div class="product-form-field"><label asp-for="SupplierReference" class="product-form-label">Referência</label><input asp-for="SupplierReference" class="form-control product-form-control" placeholder="Código interno" autocomplete="off" /></div>
+            <div class="product-form-field"><label asp-for="Barcode" class="product-form-label">Código de barras</label><input asp-for="Barcode" type="text" inputmode="numeric" class="form-control product-form-control" placeholder="Opcional" autocomplete="off" /></div>
+        </div>
+        <div class="product-form-summary" aria-live="polite"><div class="product-form-summary__item"><span>Custo comercial <small>(70%)</small></span><strong data-commercial-cost>@Model.CalculatedCommercialCost.ToString("C")</strong></div><div class="product-form-summary__item product-form-summary__item--highlight"><span>Lucro bruto</span><strong data-gross-margin>@Model.GrossMargin.ToString("C")</strong></div><div class="product-form-summary__item"><span>Margem bruta</span><strong data-gross-margin-percentage>@Model.GrossMarginPercentage.ToString("0.##")%</strong></div></div>
+        <p class="product-form-note"><i class="bi bi-info-circle me-1"></i>Os indicadores seguem as regras comerciais atuais e são apenas informativos.</p>
+    </section>
+
+    <section class="product-form-section">
+        <div class="product-form-section__heading"><span class="product-form-section__number">03</span><div><p class="admin-kicker mb-1">Galeria da vitrine</p><h2>Imagens e vídeos</h2></div></div>
+        <div class="product-form-media-grid"><div class="product-form-upload"><i class="bi bi-images" aria-hidden="true"></i><strong>@(isEdit ? "Adicionar novas imagens" : "Escolher imagens")</strong><span>JPG, PNG ou WEBP · você pode selecionar várias</span><input type="file" name="imageFiles" multiple accept="image/*" data-image-input /></div><div class="product-form-upload product-form-upload--subtle"><i class="bi bi-camera-video" aria-hidden="true"></i><strong>@(isEdit ? "Adicionar novos vídeos" : "Escolher vídeos")</strong><span>Arquivos MP4 · opcional</span><input type="file" name="videoFiles" multiple accept="video/mp4" /></div></div>
+        <div class="product-form-preview" data-image-preview aria-live="polite"></div><p class="product-form-note"><i class="bi bi-cloud-arrow-up me-1"></i>As imagens serão enviadas para a galeria segura da loja.</p>
+        @if (isEdit && Model.ProductMedias != null && Model.ProductMedias.Any())
+        {
+            <div class="product-form-existing-media"><div class="product-form-existing-media__heading"><h3>Mídias atuais</h3><span>@Model.ProductMedias.Count item(ns)</span></div><div class="product-form-gallery">
+                @foreach (var media in Model.ProductMedias)
+                {
+                    <div class="product-form-gallery__item">@if (media.Type == "image") { <img src="@media.Url" alt="Mídia atual de @Model.Name" /> } else { <video controls preload="metadata"><source src="@media.Url" type="video/mp4" /></video> }<button type="submit" formaction="@Url.Action("DeleteMedia", "Products", new { id = media.Id })" formmethod="post" class="product-form-gallery__remove"><i class="bi bi-trash3 me-1"></i>Remover</button></div>
+                }
+            </div></div>
+        }
+    </section>
+
+    <section class="product-form-section">
+        <div class="product-form-section__heading"><span class="product-form-section__number">04</span><div><p class="admin-kicker mb-1">Presença na loja</p><h2>Disponibilidade</h2></div></div>
+        <div class="product-form-flags"><label class="product-form-flag"><input asp-for="IsAvailable" /><span><strong>Disponível para venda</strong><small>Exibe o produto para compra.</small></span></label><label class="product-form-flag"><input asp-for="IsActive" /><span><strong>Produto ativo</strong><small>Mantém o cadastro habilitado.</small></span></label><label class="product-form-flag"><input asp-for="IsFeatured" /><span><strong>Produto em destaque</strong><small>Inclui nos destaques da vitrine.</small></span></label><label class="product-form-flag"><input asp-for="IsNewCollection" /><span><strong>Nova coleção</strong><small>Marca a novidade no catálogo.</small></span></label><label class="product-form-flag"><input asp-for="IsBestSeller" /><span><strong>Mais vendido</strong><small>Destaca os itens populares.</small></span></label></div>
+        <p class="product-form-note"><i class="bi bi-box-seam me-1"></i>Venda sob demanda: este cadastro não controla estoque.</p>
+    </section>
+</div>
+
+<div class="product-form-actions"><button type="submit" class="btn btn-dark product-form-submit"><i class="bi bi-check2 me-2"></i>@(isEdit ? "Salvar alterações" : "Salvar produto")</button><a asp-action="Index" class="btn product-form-cancel">Cancelar</a></div>

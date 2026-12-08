@@ -1105,7 +1105,7 @@ public sealed class ApiOrderItemError
     {
         ProductId = productId,
         Code = "invalid_quantity",
-        Message = "A quantidade deve ser um nÃºmero inteiro entre 1 e 1000."
+        Message = "A quantidade deve ser um número inteiro entre 1 e 1000."
     };
 
     public static ApiOrderItemError Unavailable(int productId) => new()

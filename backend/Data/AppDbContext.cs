@@ -31,6 +31,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
     public DbSet<Address> Addresses { get; set; }
     public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
     public DbSet<DistributedCacheEntry> DistributedCacheEntries { get; set; }
+    public DbSet<AnnouncementBanner> AnnouncementBanners { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

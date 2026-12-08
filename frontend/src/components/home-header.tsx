@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { fetchCart } from "@/lib/cart-client";
 import { getCartQuantity } from "@/lib/cart-summary";
+import { getAnnouncementBanner } from "@/lib/api";
 
 const cartUpdatedEvent = "angel:cart-updated";
 const menuItems = [
@@ -18,6 +19,11 @@ const menuItems = [
 export function HomeHeader({ currentPath = "" }: { currentPath?: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartQuantity, setCartQuantity] = useState(0);
+  const [announcement, setAnnouncement] = useState<{ isActive: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    getAnnouncementBanner().then(setAnnouncement);
+  }, []);
 
   useEffect(() => {
     const refreshCartQuantity = () => {
@@ -52,7 +58,21 @@ export function HomeHeader({ currentPath = "" }: { currentPath?: string }) {
 
   return (
     <>
-      <div className="campaign-strip">Detalhes escolhidos para acompanhar os seus momentos.</div>
+      {announcement?.isActive && announcement.message ? (
+        <div
+          aria-label={announcement.message}
+          className="campaign-strip"
+          role="status"
+        >
+          <div className="campaign-strip__viewport">
+            <div aria-hidden="true" className="campaign-strip__track">
+              {Array.from({ length: 12 }, (_, index) => (
+                <span className="campaign-strip__message" key={index}>{announcement.message}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
       <header className="home-header">
         <div className="home-header__inner">
           <button

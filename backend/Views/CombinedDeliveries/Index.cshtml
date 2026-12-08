@@ -1,81 +1,143 @@
 @{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
     ViewData["Title"] = "Entregas combinadas";
     var items = ViewBag.Items as IReadOnlyList<LojaVirtual.Controllers.CombinedDeliveryAdminRow> ?? [];
     var generatedCode = ViewBag.GeneratedCode as string;
+    var now = DateTime.UtcNow;
 }
 
-<div class="d-flex align-items-center justify-content-between gap-3 mb-4">
-    <div>
-        <p class="admin-kicker mb-1">Operação comercial</p>
-        <h2 class="h3 mb-1">Entregas combinadas</h2>
-        <p class="text-muted mb-0">Códigos individuais para clientes com acordo prévio.</p>
+<div class="combined-delivery-page">
+    <div class="combined-delivery-intro">
+        <div>
+            <p class="admin-kicker mb-2">Operação comercial</p>
+            <p class="combined-delivery-intro__text">Gere códigos individuais para clientes com acordo prévio de entrega combinada.</p>
+        </div>
+        <span class="combined-delivery-intro__count">@items.Count código(s)</span>
     </div>
-</div>
 
-@if (!string.IsNullOrWhiteSpace(generatedCode))
-{
-    <div class="alert alert-success d-flex align-items-center justify-content-between gap-3" role="status">
-        <span>Novo código: <strong id="generated-combined-code">@generatedCode</strong></span>
-        <button type="button" class="btn btn-outline-dark btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('generated-combined-code').textContent)">Copiar código</button>
-    </div>
-}
+    @if (!string.IsNullOrWhiteSpace(generatedCode))
+    {
+        <div class="combined-delivery-feedback" role="status">
+            <div>
+                <span class="combined-delivery-feedback__eyebrow">Código gerado</span>
+                <strong id="generated-combined-code">@generatedCode</strong>
+            </div>
+            <button type="button" class="combined-copy-button" data-copy-code="generated-combined-code">
+                <i class="bi bi-copy" aria-hidden="true"></i>
+                <span data-copy-label>Copiar código</span>
+            </button>
+        </div>
+    }
 
-<div class="card border-0 shadow-sm mb-4">
-    <div class="card-body">
-        <h3 class="h6">Gerar novo código</h3>
-        <form asp-action="Create" method="post" class="row g-3 align-items-end">
+    <section class="combined-delivery-card" aria-labelledby="combined-delivery-form-title">
+        <div class="combined-delivery-card__header">
+            <div>
+                <span class="combined-delivery-card__eyebrow">Novo acesso</span>
+                <h2 id="combined-delivery-form-title">Gerar código de entrega</h2>
+                <p>Defina o e-mail da cliente e o prazo de validade do código.</p>
+            </div>
+            <i class="bi bi-key combined-delivery-card__icon" aria-hidden="true"></i>
+        </div>
+        <form asp-action="Create" method="post" class="combined-delivery-form">
             @Html.AntiForgeryToken()
-            <div class="col-md-6"><label class="form-label" for="email">E-mail da cliente</label><input class="form-control" id="email" name="email" type="email" required autocomplete="email" /></div>
-            <div class="col-md-3"><label class="form-label" for="validityDays">Validade (dias)</label><input class="form-control" id="validityDays" name="validityDays" type="number" min="1" max="90" value="7" required /></div>
-            <div class="col-md-3"><button class="btn btn-dark w-100" type="submit">Gerar código</button></div>
+            <div class="combined-delivery-field combined-delivery-field--email">
+                <label class="combined-delivery-label" for="email">E-mail vinculado</label>
+                <input class="combined-delivery-control" id="email" name="email" type="email" required autocomplete="email" placeholder="cliente@exemplo.com" />
+                <span class="combined-delivery-help">O código será associado a este e-mail.</span>
+            </div>
+            <div class="combined-delivery-field">
+                <label class="combined-delivery-label" for="validityDays">Validade</label>
+                <div class="combined-delivery-input-group">
+                    <input class="combined-delivery-control" id="validityDays" name="validityDays" type="number" min="1" max="90" value="7" required />
+                    <span>dias</span>
+                </div>
+                <span class="combined-delivery-help">Entre 1 e 90 dias.</span>
+            </div>
+            <button class="combined-delivery-submit" type="submit"><i class="bi bi-plus-lg" aria-hidden="true"></i> Gerar código</button>
         </form>
-    </div>
+    </section>
+
+    <section class="combined-delivery-list" aria-labelledby="combined-delivery-list-title">
+        <div class="combined-delivery-list__header">
+            <div>
+                <span class="combined-delivery-card__eyebrow">Controle de acessos</span>
+                <h2 id="combined-delivery-list-title">Códigos existentes</h2>
+            </div>
+            <span class="combined-delivery-list__hint">Atualização em tempo real conforme o uso</span>
+        </div>
+
+        <div class="combined-delivery-table-wrap">
+            <table class="combined-delivery-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Código</th>
+                        <th scope="col">E-mail vinculado</th>
+                        <th scope="col">Pedido</th>
+                        <th scope="col">Validade</th>
+                        <th scope="col">Situação</th>
+                        <th scope="col"><span class="visually-hidden">Ações</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                @if (items.Count == 0)
+                {
+                    <tr><td class="combined-delivery-empty" colspan="6">Nenhum código de entrega combinada foi gerado.</td></tr>
+                }
+                else
+                {
+                    @foreach (var item in items)
+                    {
+                        var status = item.RevokedAtUtc is not null ? "Revogado" : item.UsedAtUtc is not null ? "Utilizado" : item.ExpiresAtUtc <= now ? "Expirado" : item.ReservedAtUtc is not null ? "Reservado" : "Disponível";
+                        var statusClass = status switch
+                        {
+                            "Disponível" => "combined-delivery-status--available",
+                            "Reservado" => "combined-delivery-status--reserved",
+                            "Utilizado" => "combined-delivery-status--used",
+                            "Expirado" => "combined-delivery-status--expired",
+                            "Revogado" => "combined-delivery-status--revoked",
+                            _ => "combined-delivery-status--expired"
+                        };
+                        var codeId = $"combined-code-{item.Id}";
+                        <tr>
+                            <td data-label="Código">
+                                <div class="combined-delivery-code"><code id="@codeId">@item.Code</code><button type="button" class="combined-copy-button combined-copy-button--small" data-copy-code="@codeId" aria-label="Copiar código @item.Code"><i class="bi bi-copy" aria-hidden="true"></i><span data-copy-label>Copiar</span></button></div>
+                            </td>
+                            <td data-label="E-mail vinculado"><span class="combined-delivery-email">@item.Email</span></td>
+                            <td data-label="Pedido">
+                                @if (item.OrderId is int orderId)
+                                {
+                                    <a class="admin-order-link" asp-controller="Orders" asp-action="Details" asp-route-id="@orderId">Pedido #@orderId</a>
+                                }
+                                else
+                                {
+                                    <span class="combined-delivery-muted">Não associado</span>
+                                }
+                            </td>
+                            <td data-label="Validade"><time datetime="@item.ExpiresAtUtc.ToString("O")">@item.ExpiresAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</time></td>
+                            <td data-label="Situação"><span class="combined-delivery-status @statusClass"><span class="admin-status__dot" aria-hidden="true"></span>@status</span></td>
+                            <td data-label="Ações" class="combined-delivery-actions">
+                                @if (status is "Disponível" or "Reservado")
+                                {
+                                    <form asp-action="Revoke" method="post" onsubmit="return confirm('Revogar este código? A ação não poderá ser desfeita.');">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="id" value="@item.Id" />
+                                        <button class="combined-revoke-button" type="submit"><i class="bi bi-slash-circle" aria-hidden="true"></i> Revogar</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span class="combined-delivery-muted">—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
 </div>
 
-<div class="table-responsive admin-combined-table-shell">
-    <table class="table align-middle admin-table admin-combined-table">
-        <thead><tr><th>Código</th><th>Cliente</th><th>Validade</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-        @foreach (var item in items)
-        {
-            var status = item.RevokedAtUtc is not null ? "Revogado" : item.UsedAtUtc is not null ? "Utilizado" : item.ExpiresAtUtc <= DateTime.UtcNow ? "Expirado" : item.ReservedAtUtc is not null ? "Reservado" : "Disponível";
-            var statusClass = status switch
-            {
-                "DisponÃ­vel" => "admin-status--available",
-                "Reservado" => "admin-status--reserved",
-                "Utilizado" => "admin-status--used",
-                "Expirado" => "admin-status--expired",
-                "Revogado" => "admin-status--revoked",
-                _ => "admin-status--default"
-            };
-            statusClass = item.RevokedAtUtc is not null ? "admin-status--revoked" : item.UsedAtUtc is not null ? "admin-status--used" : item.ExpiresAtUtc <= DateTime.UtcNow ? "admin-status--expired" : item.ReservedAtUtc is not null ? "admin-status--reserved" : "admin-status--available";
-            <tr>
-                <td><code id="combined-code-@item.Id">@item.Code</code> <button type="button" class="btn btn-link btn-sm p-0" onclick="navigator.clipboard.writeText(document.getElementById('combined-code-@item.Id').textContent)">Copiar</button></td>
-                <td>@item.Email</td>
-                <td>
-                    @if (item.OrderId is int orderId)
-                    {
-                        <a class="admin-order-link" asp-controller="Orders" asp-action="Details" asp-route-id="@orderId">Pedido #@orderId</a>
-                    }
-                    else
-                    {
-                        <span class="text-muted">NÃ£o associado</span>
-                    }
-                </td>
-                <td>@item.ExpiresAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
-                <td><span class="admin-status @statusClass"><span class="admin-status__dot" aria-hidden="true"></span>@status</span></td>
-                <td class="text-end">
-                    @if (status is "Disponível" or "Reservado")
-                    {
-                        <form asp-action="Revoke" method="post" class="d-inline">
-                            @Html.AntiForgeryToken()
-                            <input type="hidden" name="id" value="@item.Id" />
-                            <button class="btn btn-sm btn-outline-danger" type="submit">Revogar</button>
-                        </form>
-                    }
-                </td>
-            </tr>
-        }
-        </tbody>
-    </table>
-</div>
+@section Scripts {
+    <script src="~/js/combined-deliveries.js" asp-append-version="true"></script>
+}

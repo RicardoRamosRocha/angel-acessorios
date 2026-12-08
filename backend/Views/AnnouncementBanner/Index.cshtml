@@ -1,0 +1,88 @@
+@model LojaVirtual.Models.AnnouncementBanner
+@{
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+    ViewData["Title"] = "Faixa promocional";
+    const int maxMessageLength = 180;
+    var initialMessage = Model.Message ?? string.Empty;
+}
+
+<div class="announcement-form-page">
+    <div class="announcement-form-intro">
+        <p class="admin-kicker mb-2">Comunicação da loja</p>
+        <p class="announcement-form-intro__text">Configure a mensagem exibida acima do cabeçalho da vitrine.</p>
+    </div>
+
+    @if (TempData["SuccessMessage"] is string successMessage)
+    {
+        <div class="announcement-feedback announcement-feedback--success" role="status">
+            <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+            <span>@successMessage</span>
+        </div>
+    }
+
+    <form asp-action="Edit" method="post" class="announcement-form-card">
+        @Html.AntiForgeryToken()
+        <input asp-for="Id" type="hidden" />
+
+        <div asp-validation-summary="ModelOnly" class="announcement-validation" role="alert"></div>
+
+        <div class="announcement-form-card__header">
+            <div>
+                <span class="announcement-form-card__eyebrow">Mensagem da vitrine</span>
+                <h2>Faixa de avisos e promoções</h2>
+                <p>Uma frase curta para comunicar novidades, condições especiais e campanhas.</p>
+            </div>
+            <i class="bi bi-megaphone announcement-form-card__icon" aria-hidden="true"></i>
+        </div>
+
+        <div class="announcement-form-card__body">
+            <div class="announcement-field">
+                <label asp-for="Message" class="announcement-label">Texto da faixa</label>
+                <textarea asp-for="Message" class="announcement-textarea" rows="3" maxlength="@maxMessageLength" data-announcement-message aria-describedby="announcement-message-help announcement-message-counter" placeholder="Ex.: Frete grátis nas compras acima de R$ 199"></textarea>
+                <span asp-validation-for="Message" class="announcement-error"></span>
+                <div class="announcement-field-meta">
+                    <span id="announcement-message-help">Até @maxMessageLength caracteres.</span>
+                    <span id="announcement-message-counter" data-announcement-counter aria-live="polite">@initialMessage.Length/@maxMessageLength</span>
+                </div>
+            </div>
+
+            <div class="announcement-preview-block">
+                <div class="announcement-preview-block__heading">
+                    <div>
+                        <span class="announcement-label">Pré-visualização</span>
+                        <p>Veja como a mensagem aparecerá na vitrine.</p>
+                    </div>
+                    <span class="announcement-preview-block__status" data-announcement-preview-status>Ativa</span>
+                </div>
+                <div class="announcement-preview" data-announcement-preview>
+                    <div class="announcement-preview__viewport">
+                        <div class="announcement-preview__track" data-announcement-preview-track aria-hidden="true">
+                            @for (var index = 0; index < 6; index++)
+                            {
+                                <span data-announcement-preview-copy>@initialMessage</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <label class="announcement-toggle">
+                <input asp-for="IsActive" data-announcement-active />
+                <span class="announcement-toggle__switch" aria-hidden="true"></span>
+                <span class="announcement-toggle__copy">
+                    <strong>Exibir faixa na vitrine</strong>
+                    <small>Quando desativada, a faixa não ocupa espaço na página.</small>
+                </span>
+            </label>
+        </div>
+
+        <div class="announcement-form-card__actions">
+            <button type="submit" class="announcement-submit"><i class="bi bi-check2" aria-hidden="true"></i> Salvar alterações</button>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/announcement-banner.js" asp-append-version="true"></script>
+}

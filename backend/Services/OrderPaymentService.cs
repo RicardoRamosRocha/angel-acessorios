@@ -131,9 +131,9 @@ public sealed class OrderPaymentService
         foreach (var (productId, quantity) in quantities)
         {
             if (!products.TryGetValue(productId, out var product) || !product.IsActive || !product.IsAvailable)
-                throw new PaymentEligibilityException("product_not_available", "Um produto do pedido nÃ£o estÃ¡ mais disponÃ­vel.");
+                throw new PaymentEligibilityException("product_not_available", "Um produto do pedido não está mais disponível.");
             if (quantity < 1 || quantity > 1000)
-                throw new PaymentEligibilityException("invalid_quantity", "A quantidade deve ser um nÃºmero inteiro entre 1 e 1000.");
+                throw new PaymentEligibilityException("invalid_quantity", "A quantidade deve ser um número inteiro entre 1 e 1000.");
         }
     }
 

@@ -1,6 +1,8 @@
 import type { Product, ProductResult, ProductsResult } from "@/lib/types";
 export { resolveMediaUrl } from "@/lib/media-url";
 
+export type AnnouncementBanner = { isActive: boolean; message: string };
+
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:5268").replace(
   /\/$/,
   "",
@@ -66,5 +68,26 @@ export async function getProduct(id: string | number): Promise<ProductResult> {
     return { product: data, unavailable: false, notFound: false };
   } catch {
     return { product: null, unavailable: true, notFound: false };
+  }
+}
+
+export async function getAnnouncementBanner(): Promise<AnnouncementBanner> {
+  try {
+    const response = await fetch("/api/announcement-banner", {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+
+    if (!response.ok) return { isActive: false, message: "" };
+    const data: unknown = await response.json();
+    if (!data || typeof data !== "object") return { isActive: false, message: "" };
+
+    const banner = data as { isActive?: unknown; message?: unknown };
+    return {
+      isActive: banner.isActive === true,
+      message: typeof banner.message === "string" ? banner.message.trim() : "",
+    };
+  } catch {
+    return { isActive: false, message: "" };
   }
 }
