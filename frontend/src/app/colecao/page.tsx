@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { HomeHeader } from "@/components/home-header";
 import { CollectionCatalog, ProductGridFallback } from "@/components/collection-catalog";
 
 export const metadata: Metadata = {
@@ -11,7 +10,6 @@ export const metadata: Metadata = {
 export default function CollectionPage() {
   return (
     <main className="collection-page">
-      <HomeHeader currentPath="/colecao" />
       <section className="collection-page__intro">
         <h1>Nossa coleção</h1>
         <p>Encontre os detalhes que combinam com você.</p>
