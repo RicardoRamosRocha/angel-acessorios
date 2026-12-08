@@ -34,6 +34,7 @@ async function parseOrderResponse(response: Response): Promise<OrderResponse> {
 export async function getOrderQuote(
   shippingMethod: CreateOrderRequest["shippingMethod"],
   zipCode?: string,
+  signal?: AbortSignal,
 ): Promise<OrderQuoteResponse> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), orderRequestTimeoutMs);
@@ -45,7 +46,7 @@ export async function getOrderQuote(
       cache: "no-store",
       credentials: "same-origin",
       headers: { Accept: "application/json" },
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([controller.signal, signal]) : controller.signal,
     });
     const data = (await response.json().catch(() => null)) as OrderQuoteResponse | OrderError | null;
     if (!response.ok) throw new OrderApiError(response.status, data as OrderError | null);

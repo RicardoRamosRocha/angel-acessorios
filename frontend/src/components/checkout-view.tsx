@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TicketPercent } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { fetchCart } from "@/lib/cart-client";
 import { clearStoredCart } from "@/lib/cart-storage";
@@ -26,6 +27,7 @@ type CheckoutForm = {
   zipCode: string;
   address: string;
   number: string;
+  withoutNumber: boolean;
   complement: string;
   neighborhood: string;
   city: string;
@@ -35,7 +37,7 @@ type CheckoutForm = {
 
 const initialForm: CheckoutForm = {
   customerName: "", email: "", phone: "", recipientDocument: "", zipCode: "", address: "", number: "",
-  complement: "", neighborhood: "", city: "", state: "", shippingMethod: "PAC",
+  complement: "", neighborhood: "", city: "", state: "", shippingMethod: "PAC", withoutNumber: false,
 };
 
 function createIdempotencyKey() {
@@ -75,6 +77,7 @@ function formatOrderError(error: unknown) {
   }
   if (error.status === 401 || error.status === 403) return "Sua sessão expirou. Recarregue a página e tente novamente.";
   if (error.status === 409) {
+    if (error.code === "real_shipping_disabled") return "O frete real ainda não está habilitado neste ambiente. Configure o Melhor Envio para calcular cotações.";
     if (error.code === "idempotency_conflict") return "Este envio já foi associado a outro conteúdo. Recarregue o checkout.";
     if (error.code === "invalid_cart") return "Algum produto deixou de estar disponível. Revise o carrinho.";
     return "A disponibilidade comercial mudou enquanto preparávamos o pedido. Revise o carrinho e tente novamente.";
@@ -101,23 +104,26 @@ export function CheckoutView() {
   const [cartError, setCartError] = useState<string | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [quote, setQuote] = useState<OrderQuoteResponse | null>(null);
+  const [quoteRequested, setQuoteRequested] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [quoteRetryable, setQuoteRetryable] = useState(false);
   const [order, setOrder] = useState<OrderResponse | null>(() => readStoredOrder()?.order ?? null);
   const [form, setForm] = useState<CheckoutForm>(initialForm);
   const [fieldErrors, setFieldErrors] = useState<CheckoutValidationErrors>({});
   const [cepStatus, setCepStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [idempotencyKey, setIdempotencyKey] = useState(() => readStoredOrder()?.key ?? "");
   const [cartLoadAttempt, setCartLoadAttempt] = useState(0);
-  const [editingAddress, setEditingAddress] = useState(false);
   const [combinedCodeInput, setCombinedCodeInput] = useState("");
   const [showCombinedCode, setShowCombinedCode] = useState(false);
   const [combinedCodeStatus, setCombinedCodeStatus] = useState<"idle" | "loading" | "valid" | "error">("idle");
   const [combinedCodeMessage, setCombinedCodeMessage] = useState<string | null>(null);
   const cepRequest = useRef(0);
   const quoteRequest = useRef(0);
+  const combinedDeliveryRef = useRef(false);
   const numberInputRef = useRef<HTMLInputElement>(null);
   const requiresAddress = true;
   const combinedDeliveryActive = combinedCodeStatus === "valid";
+  combinedDeliveryRef.current = combinedDeliveryActive;
 
   useEffect(() => {
     fetchCart()
@@ -140,7 +146,23 @@ export function CheckoutView() {
   }, []);
 
   useEffect(() => {
-    if (loading || cartError || cart.items.length === 0) return;
+    const refreshCart = () => {
+      quoteRequest.current += 1;
+      setQuote(null);
+      setQuoteError(null);
+      setQuoteRetryable(false);
+      setQuoteRequested(false);
+      fetchCart().then((result) => {
+        setCart(result.cart);
+        setCsrfToken(result.csrfToken);
+      }).catch(() => undefined);
+    };
+    window.addEventListener("angel:cart-updated", refreshCart);
+    return () => window.removeEventListener("angel:cart-updated", refreshCart);
+  }, []);
+
+  /* Shipping quotes are requested explicitly by the customer. */
+  /*
 
     if (combinedDeliveryActive) {
       return;
@@ -167,7 +189,24 @@ export function CheckoutView() {
         setQuote(null);
         setQuoteError(caughtError instanceof Error ? caughtError.message : "Não foi possível calcular o frete.");
       });
-  }, [cart.items.length, cart.subtotal, cartError, form.zipCode, loading, requiresAddress, combinedDeliveryActive]);
+  */
+
+  useEffect(() => {
+    const digits = form.zipCode.replace(/\D/g, "");
+    if (loading || cartError || cart.items.length === 0 || combinedDeliveryActive || digits.length !== 8) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void calculateShipping(controller.signal);
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  // calculateShipping is a stable local action; the effect inputs above control when it runs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart.items.length, cart.subtotal, cartError, form.zipCode, loading, combinedDeliveryActive]);
 
   useEffect(() => {
     const digits = form.zipCode.replace(/\D/g, "");
@@ -224,16 +263,16 @@ export function CheckoutView() {
       quoteRequest.current += 1;
       setQuote(null);
       setQuoteError(null);
+      setQuoteRetryable(false);
+      setQuoteRequested(false);
     }
     if (field === "zipCode") {
       setCepStatus("idle");
-      setEditingAddress(false);
     }
     if (field === "email") {
       setCombinedCodeStatus("idle");
       setCombinedCodeMessage(null);
     }
-    if (["address", "number", "complement", "neighborhood", "city", "state"].includes(field)) setEditingAddress(true);
     setFieldErrors((current) => {
       if (!current[field]) return current;
       const next = { ...current };
@@ -242,6 +281,35 @@ export function CheckoutView() {
     });
     if (field === "zipCode") value = formatCep(value);
     setForm((current) => ({ ...current, [field]: value }));
+  }
+
+  async function calculateShipping(signal?: AbortSignal) {
+    if (loading || cartError || cart.items.length === 0) return;
+    if (!/^\d{5}-?\d{3}$/.test(form.zipCode.trim())) {
+      setFieldErrors((current) => ({ ...current, cep: "Informe um CEP vÃ¡lido com 8 dÃ­gitos." }));
+      return;
+    }
+    const requestId = ++quoteRequest.current;
+    setQuoteRequested(true);
+    setQuote(null);
+    setQuoteError(null);
+    setQuoteRetryable(false);
+    try {
+      const result = await getOrderQuote("ALL", form.zipCode, signal);
+      if (signal?.aborted || requestId !== quoteRequest.current || combinedDeliveryRef.current) return;
+      setQuote(result);
+      if (result.options.length > 0) {
+        setForm((current) => result.options.some((option) => option.serviceId === current.shippingMethod)
+          ? current
+          : { ...current, shippingMethod: result.options[0].serviceId });
+      }
+    } catch (caughtError) {
+      if (signal?.aborted || requestId !== quoteRequest.current) return;
+      setQuoteError(caughtError instanceof Error ? caughtError.message : "NÃ£o foi possÃ­vel calcular o frete.");
+      setQuoteRetryable(caughtError instanceof OrderApiError
+        ? caughtError.status >= 500 || ["shipping_timeout", "shipping_unavailable"].includes(caughtError.code ?? "")
+        : true);
+    }
   }
 
   async function checkCombinedDeliveryCode() {
@@ -276,7 +344,6 @@ export function CheckoutView() {
     const errors = validateCheckout({ ...form, requiresAddress });
     if (Object.keys(errors).some((field) =>
       ["address", "number", "neighborhood", "city", "state"].includes(field))) {
-      setEditingAddress(true);
     }
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -290,7 +357,6 @@ export function CheckoutView() {
     : requiresAddress
     ? selectedShippingOption?.price ?? 0
     : 0;
-  const selectedShippingDays = requiresAddress ? selectedShippingOption?.deliveryTimeDays : null;
   const canCreateOrder = combinedDeliveryActive || Boolean(quote?.canCreateOrder && quote.quoteId && selectedShippingOption);
 
   function retryCartLoad() {
@@ -367,8 +433,8 @@ export function CheckoutView() {
   return (
     <section className="checkout-shell">
       <div className="checkout-heading">
-        <div><p className="eyebrow">Checkout</p><h1>{order ? "Pedido recebido" : "Finalizar pedido"}</h1></div>
         {!order && <Link className="back-link" href="/carrinho">← Voltar ao carrinho</Link>}
+        <h1>{order ? "Pedido recebido" : "Finalizar pedido"}</h1>
       </div>
       {loading && <div className="cart-message">Carregando seu resumo...</div>}
       {cartError && (
@@ -399,13 +465,13 @@ export function CheckoutView() {
       {!loading && !order && cart.items.length > 0 && (
         <div className="checkout-layout">
           <form className="checkout-form" onSubmit={submitOrder}>
-            <div className="checkout-section-heading"><p className="eyebrow">1 · Seus dados</p><h2>Seus dados</h2></div>
+            <div className="checkout-section-heading"><h2>1. Seus dados</h2></div>
             <div className="checkout-fields" aria-live="polite">
               <label htmlFor="checkout-name">Nome completo<input id="checkout-name" required minLength={2} maxLength={120} value={form.customerName} onChange={(event) => updateField("customerName", event.target.value)} autoComplete="name" aria-invalid={Boolean(fieldErrors.customerName)} aria-describedby={fieldErrors.customerName ? "checkout-name-error" : undefined} />{fieldErrors.customerName && <span id="checkout-name-error" className="checkout-field-error" role="alert">{fieldErrors.customerName}</span>}</label>
               <label htmlFor="checkout-email">E-mail<input id="checkout-email" required type="email" maxLength={180} value={form.email} onChange={(event) => updateField("email", event.target.value)} autoComplete="email" inputMode="email" aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "checkout-email-error" : undefined} />{fieldErrors.email && <span id="checkout-email-error" className="checkout-field-error" role="alert">{fieldErrors.email}</span>}</label>
               <label htmlFor="checkout-phone">Telefone<input id="checkout-phone" required type="tel" minLength={14} maxLength={16} value={form.phone} onChange={(event) => updateField("phone", maskBrazilianPhone(event.target.value))} autoComplete="tel" inputMode="tel" aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "checkout-phone-error" : undefined} />{fieldErrors.phone && <span id="checkout-phone-error" className="checkout-field-error" role="alert">{fieldErrors.phone}</span>}</label>
               <label htmlFor="checkout-recipient-document">CPF ou CNPJ<input id="checkout-recipient-document" required maxLength={18} value={form.recipientDocument} onChange={(event) => updateField("recipientDocument", maskBrazilianDocument(event.target.value))} autoComplete="off" inputMode="numeric" aria-invalid={Boolean(fieldErrors.recipientDocument)} aria-describedby={fieldErrors.recipientDocument ? "checkout-recipient-document-error" : undefined} />{fieldErrors.recipientDocument && <span id="checkout-recipient-document-error" className="checkout-field-error" role="alert">{fieldErrors.recipientDocument}</span>}</label>
-              <div className="checkout-delivery-heading"><p className="eyebrow">2 · Entrega</p><h3>Entrega convencional</h3></div>
+              <div className="checkout-delivery-heading"><h2>2. Entrega</h2></div>
               <label htmlFor="checkout-cep">CEP<input id="checkout-cep" required={requiresAddress} maxLength={9} value={form.zipCode} onChange={(event) => updateField("zipCode", event.target.value)} autoComplete="postal-code" inputMode="numeric" aria-invalid={Boolean(fieldErrors.cep)} aria-describedby={fieldErrors.cep ? "checkout-cep-error" : "checkout-cep-status"} />{cepStatus === "loading" && <span id="checkout-cep-status" className="checkout-field-note" role="status">Consultando endereço…</span>}{cepStatus === "success" && <span id="checkout-cep-status" className="checkout-field-note" role="status">Endereço preenchido. Confira e corrija se necessário.</span>}{fieldErrors.cep && <span id="checkout-cep-error" className="checkout-field-error" role="alert">{fieldErrors.cep}</span>}</label>
               <div className={`checkout-combined-delivery ${combinedDeliveryActive ? "is-active" : ""}`}>
                 {combinedDeliveryActive ? (
@@ -421,20 +487,50 @@ export function CheckoutView() {
                   </>
                 )}
               </div>
-              {requiresAddress && cepStatus === "success" && !editingAddress ? (
-                <div className="checkout-address-confirmation" role="status">
-                  <div><span>Endereço encontrado</span><strong>{form.address}, {form.number || "nº a informar"}</strong><small>{form.neighborhood} · {form.city}/{form.state} · CEP {form.zipCode}</small></div>
-                  <button type="button" onClick={() => setEditingAddress(true)}>Editar endereço</button>
-                </div>
-              ) : <div className="checkout-address-fields">
+              <div className="checkout-address-fields">
               <label htmlFor="checkout-address">Endereço<input id="checkout-address" required={requiresAddress} maxLength={120} value={form.address} onChange={(event) => updateField("address", event.target.value)} autoComplete="address-line1" aria-invalid={Boolean(fieldErrors.address)} aria-describedby={fieldErrors.address ? "checkout-address-error" : undefined} />{fieldErrors.address && <span id="checkout-address-error" className="checkout-field-error" role="alert">{fieldErrors.address}</span>}</label>
-              <label htmlFor="checkout-number">Número<input ref={numberInputRef} id="checkout-number" required={requiresAddress} maxLength={20} value={form.number} onChange={(event) => updateField("number", event.target.value)} inputMode="numeric" autoComplete="off" aria-invalid={Boolean(fieldErrors.number)} aria-describedby={fieldErrors.number ? "checkout-number-error" : undefined} />{fieldErrors.number && <span id="checkout-number-error" className="checkout-field-error" role="alert">{fieldErrors.number}</span>}</label>
+              <label htmlFor="checkout-number" className="checkout-number-field">Número <span className="checkout-label-note">(obrigatório)</span><input ref={numberInputRef} id="checkout-number" required={requiresAddress && !form.withoutNumber} disabled={form.withoutNumber} maxLength={20} value={form.number} onChange={(event) => updateField("number", event.target.value)} inputMode="numeric" autoComplete="address-line1" aria-invalid={Boolean(fieldErrors.number)} aria-describedby={fieldErrors.number ? "checkout-number-error" : "checkout-number-help"} />{fieldErrors.number && <span id="checkout-number-error" className="checkout-field-error" role="alert">{fieldErrors.number}</span>}<span id="checkout-number-help" className="checkout-field-note">Informe o número da residência.</span><span className="checkout-number-toggle"><input type="checkbox" checked={form.withoutNumber} onChange={(event) => { const withoutNumber = event.target.checked; setForm((current) => ({ ...current, withoutNumber, number: withoutNumber ? "S/N" : "" })); setFieldErrors((current) => { const next = { ...current }; delete next.number; return next; }); }} /> Este endereço não possui número</span></label>
               <label htmlFor="checkout-complement">Complemento <span className="checkout-label-note">(opcional)</span><input id="checkout-complement" maxLength={80} value={form.complement} onChange={(event) => updateField("complement", event.target.value)} autoComplete="address-line2" /></label>
               <label htmlFor="checkout-neighborhood">Bairro<input id="checkout-neighborhood" required={requiresAddress} maxLength={80} value={form.neighborhood} onChange={(event) => updateField("neighborhood", event.target.value)} autoComplete="address-level3" aria-invalid={Boolean(fieldErrors.neighborhood)} aria-describedby={fieldErrors.neighborhood ? "checkout-neighborhood-error" : undefined} />{fieldErrors.neighborhood && <span id="checkout-neighborhood-error" className="checkout-field-error" role="alert">{fieldErrors.neighborhood}</span>}</label>
               <label htmlFor="checkout-city">Cidade<input id="checkout-city" required={requiresAddress} maxLength={80} value={form.city} onChange={(event) => updateField("city", event.target.value)} autoComplete="address-level2" aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldErrors.city ? "checkout-city-error" : undefined} />{fieldErrors.city && <span id="checkout-city-error" className="checkout-field-error" role="alert">{fieldErrors.city}</span>}</label>
               <label htmlFor="checkout-state">Estado<input id="checkout-state" required={requiresAddress} maxLength={2} value={form.state} onChange={(event) => updateField("state", event.target.value.toUpperCase())} autoComplete="address-level1" aria-invalid={Boolean(fieldErrors.state)} aria-describedby={fieldErrors.state ? "checkout-state-error" : undefined} />{fieldErrors.state && <span id="checkout-state-error" className="checkout-field-error" role="alert">{fieldErrors.state}</span>}</label>
-              </div>}
+              </div>
             </div>
+            <div className="checkout-shipping-calculator">
+              <button className="cart-button" type="button" onClick={() => void calculateShipping()} disabled={loading || !/^\d{5}-?\d{3}$/.test(form.zipCode.trim()) || (quoteRequested && !quote && !quoteError)}>
+                {quoteRequested && !quote && !quoteError ? "Calculando frete..." : "Calcular frete"}
+              </button>
+              {!quoteRequested && <span className="checkout-field-note">Informe o CEP e calcule para ver transportadoras, valores e prazos.</span>}
+            </div>
+            <div className="checkout-shipping-status" aria-live="polite">
+              {quoteRequested && !quote && !quoteError && <span>Calculando frete...</span>}
+              {quoteError && <>
+                <span>{quoteError}</span>
+                {quoteRetryable && <button type="button" onClick={() => void calculateShipping()}>Tentar novamente</button>}
+              </>}
+            </div>
+            <section className={`checkout-combined-card ${combinedDeliveryActive ? "is-active" : ""}`} aria-label="Entrega combinada">
+              {combinedDeliveryActive ? (
+                <div className="checkout-combined-card__active" role="status">
+                  <TicketPercent aria-hidden="true" size={19} strokeWidth={1.8} />
+                  <span>{combinedCodeMessage}</span>
+                  <button type="button" onClick={removeCombinedDeliveryCode}>Remover código</button>
+                </div>
+              ) : (
+                <>
+                  <button className="checkout-combined-card__toggle" type="button" onClick={() => setShowCombinedCode((current) => !current)} aria-expanded={showCombinedCode} aria-controls="checkout-combined-code-panel">
+                    <TicketPercent aria-hidden="true" size={19} strokeWidth={1.8} />
+                    <span>Tenho um código de entrega combinada</span>
+                    <span className="checkout-combined-card__chevron" aria-hidden="true">{showCombinedCode ? "−" : "+"}</span>
+                  </button>
+                  {showCombinedCode && <div id="checkout-combined-code-panel" className="checkout-combined-card__form">
+                    <label htmlFor="checkout-combined-code">Código<input id="checkout-combined-code" value={combinedCodeInput} onChange={(event) => { setCombinedCodeInput(event.target.value.toUpperCase()); setCombinedCodeStatus("idle"); setCombinedCodeMessage(null); }} autoComplete="off" inputMode="text" /></label>
+                    <button className="checkout-combined-card__apply" type="button" onClick={checkCombinedDeliveryCode} disabled={combinedCodeStatus === "loading"}>{combinedCodeStatus === "loading" ? "Aplicando…" : "Aplicar"}</button>
+                  </div>}
+                  {combinedCodeMessage && <p className="checkout-combined-card__message is-error" role="alert">{combinedCodeMessage}</p>}
+                </>
+              )}
+            </section>
             {requiresAddress && quote?.options.filter((option) => option.serviceId !== "RETIRADA").length ? (
               <fieldset className="checkout-shipping-options">
                 <legend>Opções de frete</legend>
@@ -447,22 +543,14 @@ export function CheckoutView() {
                 ))}
               </fieldset>
             ) : null}
-            <p className="checkout-hint">
-              {combinedDeliveryActive
-                ? "Entrega combinada com a Angel Acessórios. Frete R$ 0,00."
-                : quoteError
-                ? quoteError
-                : quote && !quote.canCreateOrder
-                ? "O frete real está indisponível no ambiente local. Não é possível criar o pedido com uma cotação provisória."
-                : quote?.isRealQuote
-                ? `Frete calculado pelo Melhor Envio. Prazo estimado: ${selectedShippingDays ? `${selectedShippingDays} dias úteis` : "consulte a opção"}.`
-                : "Informe o CEP para calcular o frete."} O pedido ficará pendente; nenhum pagamento será iniciado.
-            </p>
+            {quote && !quote.canCreateOrder && !combinedDeliveryActive && (
+              <p className="checkout-hint" role="alert">O frete real está indisponível no ambiente local. Não é possível criar o pedido com uma cotação provisória.</p>
+            )}
             <button className="cart-button" type="submit" disabled={submitting}>{submitting ? "Abrindo Mercado Pago..." : "Continuar para pagamento"}</button>
-            <p className="cart-note">{submitting ? "Não feche esta página. O mesmo envio será reutilizado se for necessário tentar novamente." : "Você poderá revisar o status do pedido após o envio."}</p>
+            {submitting && <p className="cart-note">Não feche esta página. O mesmo envio será reutilizado se for necessário tentar novamente.</p>}
           </form>
           <aside className="checkout-summary">
-            <p className="eyebrow">3 · Resumo e pagamento</p><h2>Resumo do pedido</h2>
+            <h2>3. Resumo e pagamento</h2>
             <div className="checkout-summary__items">
               {cart.items.map((item) => {
                 const image = resolveMediaUrl(item.imageUrl);

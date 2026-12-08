@@ -503,22 +503,7 @@ public sealed class ApiOrdersController : ControllerBase
 
         if (!_shippingOptions.RealQuotesEnabled)
         {
-            var provisionalOptions = new List<ApiShippingOption>();
-            if (string.IsNullOrWhiteSpace(normalizedShippingMethod) || normalizedShippingMethod is "ALL" or "PAC")
-            {
-                provisionalOptions.Add(new ApiShippingOption("PAC", "PAC", "Provisório", 15m, null));
-            }
-            if (string.IsNullOrWhiteSpace(normalizedShippingMethod) || normalizedShippingMethod is "ALL" or "SEDEX")
-            {
-                provisionalOptions.Add(new ApiShippingOption("SEDEX", "SEDEX", "Provisório", 30m, null));
-            }
-
-            if (provisionalOptions.Count == 0)
-            {
-                return BadRequest(ApiOrderError.InvalidShippingMethod());
-            }
-
-            return Ok(ApiOrderQuoteResponse.Provisional(subtotal, provisionalOptions));
+            return Conflict(ApiOrderError.RealShippingDisabled());
         }
 
         if (!IsValidPostalCode(zipCode))

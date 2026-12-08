@@ -72,14 +72,11 @@ export function CartView() {
   return (
     <section className="cart-shell">
       <div className="cart-heading">
-        <div>
-          <p className="eyebrow">Sua seleção</p>
-          <div className="cart-heading__title-row">
-            <h1>Meu carrinho</h1>
-            {!loading && <span className="cart-heading__count">{cart.totalQuantity} {cart.totalQuantity === 1 ? "item" : "itens"}</span>}
-          </div>
-        </div>
         <Link className="back-link" href="/#colecao">← Continuar comprando</Link>
+        <div className="cart-heading__title-row">
+          <h1>Meu carrinho</h1>
+          {!loading && <span className="cart-heading__count">{cart.totalQuantity} {cart.totalQuantity === 1 ? "item" : "itens"}</span>}
+        </div>
       </div>
 
       {loading && <div className="cart-message">Carregando seu carrinho...</div>}
