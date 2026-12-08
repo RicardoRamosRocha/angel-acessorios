@@ -20,6 +20,7 @@
        but are intentionally excluded from the active PostgreSQL migration set. -->
   <ItemGroup>
     <Compile Remove="Data\Migrations\*.cs" />
+    <Compile Include="Data\Migrations\AppDbContextModelSnapshot.cs" />
   </ItemGroup>
 
 </Project>
