@@ -15,6 +15,7 @@ import { formatCep, lookupCep } from "@/lib/cep";
 import { validateCheckout, type CheckoutValidationErrors } from "@/lib/checkout-validation";
 import { formatOrderAddress, maxProviderAddressLength } from "@/lib/checkout-address";
 import { maskBrazilianDocument, normalizeBrazilianDocument } from "@/lib/brazilian-document";
+import { buildCartParams, getCartTrackingKey, trackMetaEvent } from "@/lib/meta-pixel";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const checkoutStorageKey = "angel-checkout-order-v1";
@@ -124,6 +125,22 @@ export function CheckoutView() {
   const requiresAddress = true;
   const combinedDeliveryActive = combinedCodeStatus === "valid";
   combinedDeliveryRef.current = combinedDeliveryActive;
+
+  useEffect(() => {
+    if (loading || cartError || order || cart.items.length === 0) return;
+    const trackingKey = `angel-initiate-checkout:${getCartTrackingKey(cart.items, cart.subtotal)}`;
+    const send = () => {
+      try {
+        if (sessionStorage.getItem(trackingKey) === "sent") return;
+        if (trackMetaEvent("InitiateCheckout", buildCartParams(cart.items, cart.subtotal))) sessionStorage.setItem(trackingKey, "sent");
+      } catch {
+        // Tracking must never block checkout.
+      }
+    };
+    send();
+    window.addEventListener("angel:marketing-consent-granted", send);
+    return () => window.removeEventListener("angel:marketing-consent-granted", send);
+  }, [cart, cartError, loading, order]);
 
   useEffect(() => {
     fetchCart()

@@ -13,10 +13,11 @@ export function ProductGridFallback() {
 }
 
 function ProductCategorySection({ name, products }: { name: string; products: Product[] }) {
-  const headingId = `category-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+  const slug = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const headingId = `category-${slug}`;
 
   return (
-    <section className="category-section" aria-labelledby={headingId}>
+    <section className="category-section" id={`category-${slug}`} aria-labelledby={headingId}>
       <div className="category-section__heading">
         <h3 id={headingId}>{name}</h3>
       </div>

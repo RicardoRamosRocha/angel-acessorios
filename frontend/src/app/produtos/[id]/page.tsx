@@ -7,6 +7,7 @@ import { getProduct, resolveMediaUrl } from "@/lib/api";
 import type { Product } from "@/lib/types";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { ProductGallery } from "@/components/product-gallery";
+import { MetaPixelProductView } from "@/components/meta-pixel";
 
 type ProductPageProps = {
   params: Promise<{ id: string }>;
@@ -100,7 +101,7 @@ async function ProductDetailsContent({ params }: ProductPageProps) {
             {product.description && <p className="product-detail__description">{product.description}</p>}
 
             <div className="product-detail__purchase">
-              <AddToCartButton productId={product.id} isAvailable={product.isAvailable} />
+              <AddToCartButton productId={product.id} productName={product.name} price={product.price} isAvailable={product.isAvailable} />
             </div>
 
             {videos.length > 0 && (
@@ -117,6 +118,7 @@ async function ProductDetailsContent({ params }: ProductPageProps) {
           </div>
         </div>
       </div>
+      <MetaPixelProductView product={{ id: product.id, name: product.name, price: product.price }} />
     </main>
   );
 }

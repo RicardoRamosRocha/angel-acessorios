@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { addCartItem, fetchCart } from "@/lib/cart-client";
+import { buildProductParams, trackMetaEvent } from "@/lib/meta-pixel";
 
-export function AddToCartButton({ productId, isAvailable }: { productId: number; isAvailable: boolean }) {
+export function AddToCartButton({ productId, productName, price, isAvailable }: { productId: number; productName: string; price: number; isAvailable: boolean }) {
   const router = useRouter();
   const [csrfToken, setCsrfToken] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -21,6 +22,7 @@ export function AddToCartButton({ productId, isAvailable }: { productId: number;
 
       if (!token) throw new Error("Não foi possível proteger esta operação.");
       await addCartItem(productId, 1, token);
+      trackMetaEvent("AddToCart", buildProductParams({ id: productId, name: productName, price }));
       router.push("/carrinho");
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : "Não foi possível adicionar o produto.");

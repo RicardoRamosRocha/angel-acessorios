@@ -64,10 +64,6 @@ export default function Home() {
         <p>Acreditamos que são os detalhes que tornam cada momento especial. Descubra acessórios para expressar sua beleza e seu estilo.</p>
       </section>
 
-      <footer className="site-footer">
-        <span>Angel Acessórios</span>
-        <span>Feito para iluminar você.</span>
-      </footer>
     </main>
   );
 }

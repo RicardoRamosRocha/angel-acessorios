@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { HomeHeader } from "@/components/home-header";
+import { MetaPixel } from "@/components/meta-pixel";
+import { SiteFooter } from "@/components/site-footer";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,6 +18,10 @@ function PublicHeaderFallback() {
   );
 }
 
+function SiteFooterFallback() {
+  return <footer className="site-footer site-footer--fallback" aria-hidden="true" />;
+}
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="pt-BR">
@@ -24,6 +30,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <HomeHeader />
         </Suspense>
         {children}
+        <Suspense fallback={<SiteFooterFallback />}>
+          <SiteFooter />
+        </Suspense>
+        <Suspense fallback={null}>
+          <MetaPixel />
+        </Suspense>
       </body>
     </html>
   );
