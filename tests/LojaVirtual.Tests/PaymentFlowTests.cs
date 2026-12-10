@@ -1,5 +1,6 @@
 using System.Net;
 using System.Globalization;
+using System.Text.Json;
 using LojaVirtual.Data;
 using LojaVirtual.Models;
 using LojaVirtual.Services;
@@ -415,6 +416,41 @@ public sealed class PaymentFlowTests
             expectedExpiration.ToOffset(TimeSpan.FromHours(-3))
                 .ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture),
             toText);
+    }
+
+    [Fact]
+    public async Task Combined_delivery_preference_does_not_add_a_shipping_item()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        var order = SeedOrder(context, stock: 5, quantity: 1);
+        order.ShippingMethod = "ENTREGA_COMBINADA";
+        order.ShippingCost = 0m;
+        order.Total = 10m;
+        order.CombinedDeliveryCode = new CombinedDeliveryCode
+        {
+            CodeHash = "hash",
+            ProtectedCode = "protected",
+            CustomerEmailNormalized = order.Email.ToUpperInvariant(),
+            ExpiresAtUtc = DateTime.UtcNow.AddDays(7)
+        };
+        await context.SaveChangesAsync();
+
+        var configuration = TestConfiguration();
+        configuration["Storefront:BaseUrl"] = "https://store.example.test";
+        configuration["MercadoPago:WebhookUrl"] = "https://hooks.example.test/mercadopago";
+        var handler = new CapturingErrorResponseHandler();
+        var service = new MercadoPagoService(new HttpClient(handler), configuration);
+
+        await Assert.ThrowsAsync<MercadoPagoException>(() =>
+            service.CreatePreferenceAsync(order, "combined-delivery-test-key"));
+
+        using var document = JsonDocument.Parse(handler.RequestBody!);
+        var items = document.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.DoesNotContain(items, item => item.GetProperty("id").GetString()?.StartsWith("frete-", StringComparison.Ordinal) == true);
+        Assert.Single(items);
+        Assert.Equal(10m, items[0].GetProperty("unit_price").GetDecimal());
     }
 
     private static AppDbContext CreateContext(SqliteConnection connection)
