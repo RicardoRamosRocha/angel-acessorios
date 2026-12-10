@@ -12,12 +12,34 @@ public static class OrderNotificationEventTypes
     public const string PaymentApprovedPreparing = "payment_approved_preparing";
     public const string OrderShipped = "order_shipped";
     public const string OrderDelivered = "order_delivered";
+    public const string MetaPurchase = "meta_purchase";
 }
 
 public sealed class OrderNotificationsOptions
 {
     public bool Enabled { get; set; }
     public int PollIntervalSeconds { get; set; } = 30;
+}
+
+public sealed class MetaConversionsApiOptions
+{
+    public bool Enabled { get; set; }
+    public string PixelId { get; set; } = "1112626145131794";
+    public string AccessToken { get; set; } = string.Empty;
+    public string TestEventCode { get; set; } = string.Empty;
+    public string GraphVersion { get; set; } = "v26.0";
+    public string? EventSourceUrl { get; set; }
+}
+
+public interface IMetaConversionsApi
+{
+    Task SendPurchaseAsync(Order order, CancellationToken cancellationToken = default);
+}
+
+public sealed class MetaConversionsApiException : Exception
+{
+    public MetaConversionsApiException(string message, Exception? innerException = null)
+        : base(message, innerException) { }
 }
 
 public interface IOrderNotificationOutbox
@@ -42,7 +64,7 @@ public sealed class OrderNotificationOutboxService : IOrderNotificationOutbox
         string eventType,
         CancellationToken cancellationToken = default)
     {
-        if (!IsValidEmail(order.Email)) return;
+        if (eventType != OrderNotificationEventTypes.MetaPurchase && !IsValidEmail(order.Email)) return;
 
         if (_context.OrderNotificationOutbox.Local.Any(item =>
                 item.OrderId == order.Id && item.EventType == eventType))
@@ -130,6 +152,8 @@ public sealed class OrderNotificationOutboxWorker : BackgroundService
     private readonly IOrderNotificationComposer _composer;
     private readonly IOptions<OrderNotificationsOptions> _notificationOptions;
     private readonly IOptions<ResendOptions> _resendOptions;
+    private readonly IOptions<MetaConversionsApiOptions> _metaOptions;
+    private readonly IMetaConversionsApi _metaConversionsApi;
     private readonly ILogger<OrderNotificationOutboxWorker> _logger;
 
     public OrderNotificationOutboxWorker(
@@ -138,7 +162,9 @@ public sealed class OrderNotificationOutboxWorker : BackgroundService
         IOrderNotificationComposer composer,
         IOptions<OrderNotificationsOptions> notificationOptions,
         IOptions<ResendOptions> resendOptions,
-        ILogger<OrderNotificationOutboxWorker> logger)
+        ILogger<OrderNotificationOutboxWorker> logger,
+        IOptions<MetaConversionsApiOptions>? metaOptions = null,
+        IMetaConversionsApi? metaConversionsApi = null)
     {
         _contextFactory = contextFactory;
         _emailSender = emailSender;
@@ -146,6 +172,8 @@ public sealed class OrderNotificationOutboxWorker : BackgroundService
         _notificationOptions = notificationOptions;
         _resendOptions = resendOptions;
         _logger = logger;
+        _metaOptions = metaOptions ?? Options.Create(new MetaConversionsApiOptions());
+        _metaConversionsApi = metaConversionsApi ?? new DisabledMetaConversionsApi();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -176,7 +204,9 @@ public sealed class OrderNotificationOutboxWorker : BackgroundService
 
     private async Task<bool> ProcessOneAsync(CancellationToken cancellationToken)
     {
-        if (!_notificationOptions.Value.Enabled || !_resendOptions.Value.Enabled) return false;
+        var notificationsEnabled = _notificationOptions.Value.Enabled && _resendOptions.Value.Enabled;
+        var metaEnabled = _metaOptions.Value.Enabled && !string.IsNullOrWhiteSpace(_metaOptions.Value.AccessToken);
+        if (!notificationsEnabled && !metaEnabled) return false;
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var now = DateTime.UtcNow;
@@ -184,7 +214,10 @@ public sealed class OrderNotificationOutboxWorker : BackgroundService
             .AsNoTracking()
             .Where(item => item.ProcessedAtUtc == null
                 && item.NextAttemptAtUtc <= now
-                && (item.LeaseExpiresAtUtc == null || item.LeaseExpiresAtUtc < now))
+                && (item.LeaseExpiresAtUtc == null || item.LeaseExpiresAtUtc < now)
+                && (item.EventType == OrderNotificationEventTypes.MetaPurchase
+                    ? (_metaOptions.Value.Enabled && !string.IsNullOrWhiteSpace(_metaOptions.Value.AccessToken))
+                    : (_notificationOptions.Value.Enabled && _resendOptions.Value.Enabled)))
             .OrderBy(item => item.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
         if (candidate is null) return false;
@@ -203,6 +236,28 @@ public sealed class OrderNotificationOutboxWorker : BackgroundService
         var order = await context.Orders
             .Include(item => item.Items)
             .SingleAsync(item => item.Id == candidate.OrderId, cancellationToken);
+
+        if (candidate.EventType == OrderNotificationEventTypes.MetaPurchase)
+        {
+            if (!order.MarketingConsentGranted)
+            {
+                await MarkProcessedAsync(context, candidate.Id, leaseToken, "marketing_consent_not_granted", cancellationToken);
+                return true;
+            }
+
+            try
+            {
+                await _metaConversionsApi.SendPurchaseAsync(order, cancellationToken);
+                await MarkProcessedAsync(context, candidate.Id, leaseToken, null, cancellationToken);
+            }
+            catch (MetaConversionsApiException)
+            {
+                await RescheduleAsync(context, candidate.Id, leaseToken, candidate.AttemptCount + 1, cancellationToken);
+                _logger.LogWarning("Purchase do pedido {OrderId} será reenviado à Meta após falha temporária.", candidate.OrderId);
+            }
+
+            return true;
+        }
 
         if (!_composer.TryCompose(order, candidate.EventType, out var message) || message is null)
         {

@@ -8,6 +8,12 @@ namespace LojaVirtual.Models
 
         public string Email { get; set; } = "";
 
+        // Explicit marketing consent captured at checkout. A missing/false value
+        // must never result in advertising data being sent from the backend.
+        public bool MarketingConsentGranted { get; set; }
+
+        public string? MarketingUserAgent { get; set; }
+
         public string Phone { get; set; } = "";
 
         // Stored as digits only so leading zeroes are preserved.

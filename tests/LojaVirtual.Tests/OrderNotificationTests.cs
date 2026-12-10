@@ -83,6 +83,55 @@ public sealed class OrderNotificationTests
         Assert.Single(await context.OrderNotificationOutbox
             .Where(item => item.EventType == OrderNotificationEventTypes.PaymentApprovedPreparing)
             .ToListAsync());
+        Assert.DoesNotContain(await context.OrderNotificationOutbox.ToListAsync(), item => item.EventType == OrderNotificationEventTypes.MetaPurchase);
+    }
+
+    [Fact]
+    public async Task Approved_payment_with_marketing_consent_enqueues_one_meta_purchase()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        await context.Database.EnsureCreatedAsync();
+
+        var product = new Product { Name = "Produto", Price = 10m, Stock = 2, IsActive = true };
+        var order = new Order
+        {
+            Email = "cliente@example.com",
+            Phone = "31999999999",
+            Total = 10m,
+            Status = OrderStatusWorkflow.Pending,
+            MarketingConsentGranted = true,
+            MarketingUserAgent = "Mozilla/5.0",
+            IdempotencyKey = Guid.NewGuid().ToString("N")
+        };
+        order.Items.Add(new OrderItem { Product = product, Quantity = 1, UnitPrice = 10m });
+        order.StockReservations.Add(new OrderStockReservation
+        {
+            Product = product, Quantity = 1, Status = "Reservada",
+            CreatedAt = DateTime.Now, ExpiresAt = DateTime.Now.AddMinutes(10)
+        });
+        order.PaymentAttempts.Add(new OrderPaymentAttempt
+        {
+            AttemptNumber = 1, PreferenceId = "preference-1",
+            Status = PaymentStatusWorkflow.AwaitingPayment, Amount = 10m,
+            IdempotencyKey = "attempt-1"
+        });
+        context.Orders.Add(order);
+        await context.SaveChangesAsync();
+
+        var service = new OrderPaymentService(
+            context, new StubMercadoPagoService(),
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            new OrderNotificationOutboxService(context));
+        var payment = new MercadoPagoPaymentResult(
+            "payment-1", "approved", order.Id.ToString(), "preference-1", 10m, "BRL", null, null);
+
+        Assert.Equal(PaymentProcessingResult.Processed, await service.ProcessPaymentResultAsync(payment));
+        Assert.Equal(PaymentProcessingResult.Duplicate, await service.ProcessPaymentResultAsync(payment));
+        Assert.Single(await context.OrderNotificationOutbox
+            .Where(item => item.EventType == OrderNotificationEventTypes.MetaPurchase)
+            .ToListAsync());
     }
 
     [Fact]

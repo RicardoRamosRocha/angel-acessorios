@@ -283,6 +283,13 @@ public sealed class OrderPaymentService
                 order,
                 OrderNotificationEventTypes.PaymentApprovedPreparing,
                 cancellationToken);
+            if (order.MarketingConsentGranted)
+            {
+                await _notifications.EnqueueAsync(
+                    order,
+                    OrderNotificationEventTypes.MetaPurchase,
+                    cancellationToken);
+            }
         }
 
         await _context.SaveChangesAsync(cancellationToken);

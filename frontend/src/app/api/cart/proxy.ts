@@ -5,10 +5,12 @@ export async function proxyCartRequest(request: Request, path: string) {
   const cookie = request.headers.get("cookie");
   const csrfToken = request.headers.get("RequestVerificationToken");
   const idempotencyKey = request.headers.get("Idempotency-Key");
+  const userAgent = request.headers.get("user-agent");
 
   if (cookie) headers.set("Cookie", cookie);
   if (csrfToken) headers.set("RequestVerificationToken", csrfToken);
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
+  if (userAgent) headers.set("User-Agent", userAgent);
   if (request.method !== "GET" && request.method !== "DELETE") {
     headers.set("Content-Type", "application/json");
   }

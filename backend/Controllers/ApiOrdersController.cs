@@ -381,7 +381,11 @@ public sealed class ApiOrdersController : ControllerBase
             Status = PendingStatus,
             CreatedAt = DateTime.UtcNow,
             IdempotencyKey = idempotencyKey,
-            IdempotencyFingerprint = fingerprint
+            IdempotencyFingerprint = fingerprint,
+            MarketingConsentGranted = request.MarketingConsentGranted,
+            MarketingUserAgent = Request.Headers.UserAgent.ToString() is { Length: > 0 } userAgent
+                ? userAgent[..Math.Min(userAgent.Length, 512)]
+                : null
         };
 
         foreach (var (productId, quantity) in quantities)
@@ -570,7 +574,8 @@ public sealed class ApiOrdersController : ControllerBase
             ShippingMethod = request.ShippingMethod.Trim().ToUpperInvariant(),
             CombinedDeliveryCode = request.CombinedDeliveryCode?.Trim().ToUpperInvariant() ?? string.Empty,
             ShippingQuoteId = request.ShippingQuoteId?.Trim() ?? string.Empty,
-            ShippingServiceId = request.ShippingServiceId?.Trim() ?? string.Empty
+            ShippingServiceId = request.ShippingServiceId?.Trim() ?? string.Empty,
+            MarketingConsentGranted = request.MarketingConsentGranted
         });
 
         return Hash(payload);
@@ -816,6 +821,9 @@ public sealed class CreateApiOrderRequest
 
     [StringLength(80)]
     public string? ShippingServiceId { get; set; }
+
+    // Older clients omit this field; false is the safe default.
+    public bool MarketingConsentGranted { get; set; }
 }
 
 public sealed class OrderRecoveryRequest

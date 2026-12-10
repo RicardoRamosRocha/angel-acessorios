@@ -143,7 +143,11 @@ export function getCartTrackingKey(items: Array<{ productId: number; quantity: n
 
 export function hasMarketingConsent() {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(MARKETING_CONSENT_STORAGE_KEY) === MARKETING_CONSENT_GRANTED;
+  try {
+    return window.localStorage.getItem(MARKETING_CONSENT_STORAGE_KEY) === MARKETING_CONSENT_GRANTED;
+  } catch {
+    return false;
+  }
 }
 
 export function trackMetaEvent(eventName: string, params: MetaPixelParams = {}) {

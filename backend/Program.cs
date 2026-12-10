@@ -164,6 +164,12 @@ builder.Services.AddHttpClient<IMelhorEnvioAccessTokenProvider, MelhorEnvioAcces
 });
 builder.Services.Configure<ResendOptions>(builder.Configuration.GetSection("Resend"));
 builder.Services.Configure<OrderNotificationsOptions>(builder.Configuration.GetSection("OrderNotifications"));
+builder.Services.Configure<MetaConversionsApiOptions>(builder.Configuration.GetSection("MetaConversionsApi"));
+builder.Services.AddHttpClient<IMetaConversionsApi, MetaConversionsApi>(client =>
+{
+    client.BaseAddress = new Uri("https://graph.facebook.com/");
+    client.Timeout = TimeSpan.FromSeconds(8);
+});
 builder.Services.AddHttpClient<ITransactionalEmailSender, ResendEmailSender>(client =>
 {
     client.BaseAddress = new Uri("https://api.resend.com/");

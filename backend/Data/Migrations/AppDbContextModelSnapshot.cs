@@ -304,6 +304,15 @@ namespace LojaVirtual.Data.Migrations.PostgreSql
                     b.Property<string>("IdempotencyKey")
                         .HasColumnType("text");
 
+                    b.Property<bool>("MarketingConsentGranted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("MarketingUserAgent")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<string>("Neighborhood")
                         .HasColumnType("text");
 

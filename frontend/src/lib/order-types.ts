@@ -18,6 +18,7 @@ export type CreateOrderRequest = {
   shippingQuoteId?: string;
   shippingServiceId?: string;
   combinedDeliveryCode?: string;
+  marketingConsentGranted: boolean;
 };
 export type OrderApiErrorItem = {
   productId: number;

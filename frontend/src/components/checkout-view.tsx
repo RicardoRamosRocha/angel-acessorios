@@ -15,7 +15,7 @@ import { formatCep, lookupCep } from "@/lib/cep";
 import { validateCheckout, type CheckoutValidationErrors } from "@/lib/checkout-validation";
 import { formatOrderAddress, maxProviderAddressLength } from "@/lib/checkout-address";
 import { maskBrazilianDocument, normalizeBrazilianDocument } from "@/lib/brazilian-document";
-import { buildCartParams, getCartTrackingKey, trackMetaEvent } from "@/lib/meta-pixel";
+import { buildCartParams, getCartTrackingKey, hasMarketingConsent, trackMetaEvent } from "@/lib/meta-pixel";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const checkoutStorageKey = "angel-checkout-order-v1";
@@ -430,6 +430,7 @@ export function CheckoutView() {
         shippingServiceId: combinedDeliveryActive ? "ENTREGA_COMBINADA" : selectedShippingOption?.serviceId,
         shippingMethod: combinedDeliveryActive ? "ENTREGA_COMBINADA" : form.shippingMethod,
         combinedDeliveryCode: combinedDeliveryActive ? combinedCodeInput.trim() : undefined,
+        marketingConsentGranted: hasMarketingConsent(),
       };
 
       const created = await prepareOrder(request, csrfToken, key);

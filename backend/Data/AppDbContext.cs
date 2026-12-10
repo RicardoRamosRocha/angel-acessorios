@@ -72,6 +72,15 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IDataProtectionK
             .IsRequired();
 
         modelBuilder.Entity<Order>()
+            .Property(order => order.MarketingConsentGranted)
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        modelBuilder.Entity<Order>()
+            .Property(order => order.MarketingUserAgent)
+            .HasMaxLength(512);
+
+        modelBuilder.Entity<Order>()
             .Property(order => order.ShippingCost)
             .HasPrecision(18, 2);
 
