@@ -4,7 +4,7 @@ import { getProducts } from "@/lib/api";
 import { groupProductsByCategory } from "@/lib/product-groups";
 
 function InstagramIcon() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3.5" y="3.5" width="17" height="17" rx="4" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r=".7" fill="currentColor" stroke="none" /></svg>;
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><defs><linearGradient id="instagram-gradient" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse"><stop stopColor="#feda75" /><stop offset=".35" stopColor="#fa7e1e" /><stop offset=".68" stopColor="#d62976" /><stop offset="1" stopColor="#4f5bd5" /></linearGradient></defs><rect x="3.25" y="3.25" width="17.5" height="17.5" rx="5" stroke="url(#instagram-gradient)" strokeWidth="1.9" /><circle cx="12" cy="12" r="4.15" stroke="url(#instagram-gradient)" strokeWidth="1.9" /><circle cx="17.45" cy="6.6" r="1.15" fill="#d62976" /></svg>;
 }
 
 function categorySlug(name: string) {

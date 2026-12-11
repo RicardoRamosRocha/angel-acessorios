@@ -91,11 +91,16 @@ async function ProductDetailsContent({ params }: ProductPageProps) {
             <div className="product-detail__intro">
               <p className="eyebrow">{product.category?.name ?? "Coleção Angel"}</p>
               <h1>{product.name}</h1>
+              <div className="product-detail__stars" aria-hidden="true">
+                <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
+              </div>
               <p className="product-detail__price">{currency.format(product.price)}</p>
-              <p className={`product-detail__availability ${!isAvailable ? "is-unavailable" : ""}`}>
-                <span aria-hidden="true" />
-                {!isAvailable ? "Indisponível" : "Disponível para encomenda"}
-              </p>
+              {!isAvailable && (
+                <p className="product-detail__availability is-unavailable">
+                  <span aria-hidden="true" />
+                  Indisponível
+                </p>
+              )}
             </div>
 
             {product.description && <p className="product-detail__description">{product.description}</p>}
