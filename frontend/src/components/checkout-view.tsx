@@ -8,6 +8,7 @@ import { clearStoredCart } from "@/lib/cart-storage";
 import { resolveMediaUrl } from "@/lib/api";
 import type { CartResponse } from "@/lib/cart-types";
 import { emptyCart } from "@/lib/cart-types";
+import { qualifiesForFreeShipping } from "@/lib/shipping";
 import { getOrderQuote, OrderApiError, OrderSubmissionUncertainError, prepareOrder, validateCombinedDelivery } from "@/lib/order-client";
 import { fetchAuthorizedOrders } from "@/lib/order-tracking-client";
 import type { CreateOrderRequest, OrderQuoteResponse, OrderResponse, ShippingMethod, ShippingOption } from "@/lib/order-types";
@@ -563,7 +564,7 @@ export function CheckoutView() {
               })}
             </div>
             <div className="checkout-summary__line"><span>Subtotal</span><strong>{currency.format(quote?.subtotal ?? cart.subtotal)}</strong></div>
-            <div className="checkout-summary__line"><span>Frete</span><strong>{combinedDeliveryActive ? "R$ 0,00" : quote ? (selectedShippingCost === 0 ? "Grátis" : currency.format(selectedShippingCost)) : (quoteError ?? "Informe o CEP")}</strong></div>
+            <div className="checkout-summary__line"><span>Frete</span><strong>{combinedDeliveryActive || (quote && qualifiesForFreeShipping(quote.subtotal)) ? "Frete grátis" : quote ? (selectedShippingCost === 0 ? "Grátis" : currency.format(selectedShippingCost)) : (quoteError ?? "Informe o CEP")}</strong></div>
             <div className="checkout-summary__total"><span>Total</span><strong>{combinedDeliveryActive ? currency.format(cart.subtotal) : quote ? currency.format(quote.subtotal + selectedShippingCost) : "Indisponível"}</strong></div>
           </aside>
         </div>

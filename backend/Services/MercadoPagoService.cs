@@ -66,7 +66,8 @@ public sealed class MercadoPagoService : IMercadoPagoService
             unit_price = item.UnitPrice
         }).Cast<object>().ToList();
 
-        var shipping = order.Total - order.Items.Sum(item => item.UnitPrice * item.Quantity);
+        var subtotal = order.Items.Sum(item => item.UnitPrice * item.Quantity);
+        var shipping = ShippingFreePolicy.Apply(subtotal, order.Total - subtotal);
         if (shipping > 0)
         {
             items.Add(new

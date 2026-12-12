@@ -505,14 +505,35 @@ public sealed class ApiOrdersController : ControllerBase
             return Conflict(ApiOrderError.LegacyPickupNotAvailable());
         }
 
-        if (!_shippingOptions.RealQuotesEnabled)
-        {
-            return Conflict(ApiOrderError.RealShippingDisabled());
-        }
-
         if (!IsValidPostalCode(zipCode))
         {
             return BadRequest(ApiOrderError.InvalidZipCode());
+        }
+
+        if (ShippingFreePolicy.IsFree(subtotal))
+        {
+            var freeQuoteId = Guid.NewGuid().ToString("N");
+            var freeExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(Math.Clamp(_shippingOptions.QuoteTtlMinutes, 1, 60));
+            var freeOptions = new List<ApiShippingOption>
+            {
+                new("FRETE_GRATIS", "Frete grátis", "Angel Acessórios", 0m, null)
+            };
+
+            HttpContext.Session.SetObjectAsJson(ShippingQuoteSessionKey, new ShippingQuoteSnapshot
+            {
+                QuoteId = freeQuoteId,
+                DestinationPostalCode = NormalizePostalCode(zipCode!),
+                CartFingerprint = CreateCartFingerprint(quantities, products),
+                ExpiresAtUtc = freeExpiresAtUtc,
+                Options = freeOptions
+            });
+
+            return Ok(ApiOrderQuoteResponse.FreeShipping(subtotal, freeQuoteId, freeExpiresAtUtc, freeOptions));
+        }
+
+        if (!_shippingOptions.RealQuotesEnabled)
+        {
+            return Conflict(ApiOrderError.RealShippingDisabled());
         }
 
         try
@@ -661,7 +682,8 @@ public sealed class ApiOrdersController : ControllerBase
                 null));
         }
 
-        if (!_shippingOptions.RealQuotesEnabled)
+        var subtotal = quantities.Sum(item => products[item.Key].Price * item.Value);
+        if (!ShippingFreePolicy.IsFree(subtotal) && !_shippingOptions.RealQuotesEnabled)
         {
             return ShippingSelectionResult.Fail(ApiOrderError.RealShippingDisabled(), 409);
         }
@@ -690,7 +712,7 @@ public sealed class ApiOrdersController : ControllerBase
             option.ServiceId,
             option.ServiceName,
             option.ProviderName,
-            option.Price,
+            ShippingFreePolicy.Apply(subtotal, option.Price),
             option.DeliveryTimeDays ?? 0,
             snapshot.ExpiresAtUtc));
     }
@@ -936,6 +958,24 @@ public sealed class ApiOrderQuoteResponse
         QuoteId = quoteId,
         ExpiresAtUtc = expiresAtUtc,
         Subtotal = subtotal,
+        Options = options
+    };
+
+    public static ApiOrderQuoteResponse FreeShipping(
+        decimal subtotal,
+        string quoteId,
+        DateTimeOffset expiresAtUtc,
+        IReadOnlyList<ApiShippingOption> options) => new()
+    {
+        ShippingMethod = "MELHOR_ENVIO",
+        IsRealQuote = false,
+        CanCreateOrder = true,
+        QuoteStatus = "free_shipping",
+        QuoteId = quoteId,
+        ExpiresAtUtc = expiresAtUtc,
+        Subtotal = subtotal,
+        ShippingCost = 0m,
+        Total = subtotal,
         Options = options
     };
 }

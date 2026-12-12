@@ -7,6 +7,7 @@ import { clearCart, fetchCart, removeCartItem, updateCartItem } from "@/lib/cart
 import { resolveMediaUrl } from "@/lib/api";
 import type { CartResponse } from "@/lib/cart-types";
 import { emptyCart } from "@/lib/cart-types";
+import { amountUntilFreeShipping, qualifiesForFreeShipping } from "@/lib/shipping";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -131,7 +132,10 @@ export function CartView() {
             <p className="eyebrow">Resumo</p>
             <h2>Resumo do pedido</h2>
             <div className="cart-summary__line"><span>Subtotal</span><strong>{currency.format(cart.subtotal)}</strong></div>
-            <div className="cart-summary__line"><span>Frete</span><strong className="cart-summary__pending">A calcular no checkout</strong></div>
+            <div className="cart-summary__line"><span>Frete</span><strong className={qualifiesForFreeShipping(cart.subtotal) ? "cart-summary__free" : "cart-summary__pending"}>{qualifiesForFreeShipping(cart.subtotal) ? "Frete grátis" : "A calcular no checkout"}</strong></div>
+            <p className="cart-shipping-message" role="status">
+              {qualifiesForFreeShipping(cart.subtotal) ? "Você ganhou frete grátis." : `Faltam ${currency.format(amountUntilFreeShipping(cart.subtotal))} para ganhar frete grátis.`}
+            </p>
             <div className="cart-summary__total"><span>Total parcial</span><strong>{currency.format(cart.subtotal)}</strong></div>
             <Link className="cart-button cart-button--link" href="/checkout">Finalizar compra</Link>
             <p className="cart-note">Revise os itens e avance para informar os dados de entrega.</p>

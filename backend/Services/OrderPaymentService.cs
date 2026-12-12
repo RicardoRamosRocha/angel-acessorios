@@ -78,6 +78,15 @@ public sealed class OrderPaymentService
 
             await EnsureOrderIsEligibleAsync(current, cancellationToken);
 
+            var subtotal = current.Items.Sum(item => item.UnitPrice * item.Quantity);
+            var persistedShipping = current.ShippingCost ?? Math.Max(0m, current.Total - subtotal);
+            var authoritativeShipping = ShippingFreePolicy.Apply(subtotal, persistedShipping);
+            if (current.ShippingCost != authoritativeShipping || current.Total != subtotal + authoritativeShipping)
+            {
+                current.ShippingCost = authoritativeShipping;
+                current.Total = subtotal + authoritativeShipping;
+            }
+
             attempt = current.PaymentAttempts
                 .OrderByDescending(item => item.AttemptNumber)
                 .FirstOrDefault(item => item.Status is not PaymentStatusWorkflow.Rejected and
@@ -88,6 +97,8 @@ public sealed class OrderPaymentService
                     item.Status == PaymentStatusWorkflow.CreatingPreference &&
                     string.IsNullOrWhiteSpace(item.CheckoutUrl))
                 ?? CreatePreferenceAttempt(current, expirationMinutes);
+
+            attempt.Amount = current.Total;
 
             if (string.IsNullOrWhiteSpace(attempt.CheckoutUrl))
             {

@@ -453,6 +453,34 @@ public sealed class PaymentFlowTests
         Assert.Equal(10m, items[0].GetProperty("unit_price").GetDecimal());
     }
 
+    [Fact]
+    public async Task Free_shipping_preference_sends_only_the_product_total_to_mercado_pago()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        var order = SeedOrder(context, stock: 20, quantity: 15);
+        order.ShippingMethod = "FRETE_GRATIS";
+        order.ShippingCost = 0m;
+        order.Total = 150m;
+
+        var configuration = TestConfiguration();
+        configuration["Storefront:BaseUrl"] = "https://store.example.test";
+        configuration["MercadoPago:WebhookUrl"] = "https://hooks.example.test/mercadopago";
+        var handler = new CapturingErrorResponseHandler();
+        var service = new MercadoPagoService(new HttpClient(handler), configuration);
+
+        await Assert.ThrowsAsync<MercadoPagoException>(() =>
+            service.CreatePreferenceAsync(order, "free-shipping-test-key"));
+
+        using var document = JsonDocument.Parse(handler.RequestBody!);
+        var items = document.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Single(items);
+        Assert.Equal(15, items[0].GetProperty("quantity").GetInt32());
+        Assert.Equal(10m, items[0].GetProperty("unit_price").GetDecimal());
+        Assert.DoesNotContain(items, item => item.GetProperty("id").GetString()?.StartsWith("frete-", StringComparison.Ordinal) == true);
+    }
+
     private static AppDbContext CreateContext(SqliteConnection connection)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
