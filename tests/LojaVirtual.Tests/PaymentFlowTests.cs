@@ -481,6 +481,58 @@ public sealed class PaymentFlowTests
         Assert.DoesNotContain(items, item => item.GetProperty("id").GetString()?.StartsWith("frete-", StringComparison.Ordinal) == true);
     }
 
+    [Fact]
+    public async Task Pending_preference_is_recreated_when_free_shipping_changes_the_total()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        var order = SeedOrder(context, stock: 20, quantity: 15);
+        order.ShippingMethod = "PAC";
+        order.ShippingCost = 13.14m;
+        order.Total = 163.14m;
+        await context.SaveChangesAsync();
+
+        var mercadoPago = new CountingMercadoPagoService();
+        var service = new OrderPaymentService(context, mercadoPago, TestConfiguration());
+
+        var attempt = await service.EnsurePreferenceAsync(order);
+
+        Assert.Equal(1, mercadoPago.CreateCalls);
+        Assert.Equal(150m, attempt.Amount);
+        Assert.Equal("https://example.com/counting", attempt.CheckoutUrl);
+        var persisted = await context.Orders.Include(item => item.PaymentAttempts).SingleAsync(item => item.Id == order.Id);
+        Assert.Equal(0m, persisted.ShippingCost);
+        Assert.Equal(150m, persisted.Total);
+        Assert.Contains(persisted.PaymentAttempts, item => item.Status == PaymentStatusWorkflow.Expired && item.CheckoutUrl == "https://example.com/checkout");
+    }
+
+    [Fact]
+    public async Task Mercado_pago_preference_includes_shipping_below_the_free_shipping_threshold()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var context = CreateContext(connection);
+        var order = SeedOrder(context, stock: 20, quantity: 14);
+        order.ShippingMethod = "PAC";
+        order.ShippingCost = 13.14m;
+        order.Total = 153.14m;
+
+        var configuration = TestConfiguration();
+        configuration["Storefront:BaseUrl"] = "https://store.example.test";
+        configuration["MercadoPago:WebhookUrl"] = "https://hooks.example.test/mercadopago";
+        var handler = new CapturingErrorResponseHandler();
+        var service = new MercadoPagoService(new HttpClient(handler), configuration);
+
+        await Assert.ThrowsAsync<MercadoPagoException>(() =>
+            service.CreatePreferenceAsync(order, "paid-shipping-test-key"));
+
+        using var document = JsonDocument.Parse(handler.RequestBody!);
+        var items = document.RootElement.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2, items.Length);
+        Assert.Contains(items, item => item.GetProperty("id").GetString()?.StartsWith("frete-", StringComparison.Ordinal) == true && item.GetProperty("unit_price").GetDecimal() == 13.14m);
+    }
+
     private static AppDbContext CreateContext(SqliteConnection connection)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;

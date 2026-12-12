@@ -81,22 +81,36 @@ public sealed class OrderPaymentService
             var subtotal = current.Items.Sum(item => item.UnitPrice * item.Quantity);
             var persistedShipping = current.ShippingCost ?? Math.Max(0m, current.Total - subtotal);
             var authoritativeShipping = ShippingFreePolicy.Apply(subtotal, persistedShipping);
-            if (current.ShippingCost != authoritativeShipping || current.Total != subtotal + authoritativeShipping)
+            var financialsChanged = current.ShippingCost != authoritativeShipping || current.Total != subtotal + authoritativeShipping;
+            if (financialsChanged)
             {
                 current.ShippingCost = authoritativeShipping;
                 current.Total = subtotal + authoritativeShipping;
             }
 
-            attempt = current.PaymentAttempts
+            var reusableAttempt = current.PaymentAttempts
                 .OrderByDescending(item => item.AttemptNumber)
                 .FirstOrDefault(item => item.Status is not PaymentStatusWorkflow.Rejected and
                                         not PaymentStatusWorkflow.Cancelled and
                                         not PaymentStatusWorkflow.Expired &&
-                                        !string.IsNullOrWhiteSpace(item.CheckoutUrl))
-                ?? current.PaymentAttempts.FirstOrDefault(item =>
-                    item.Status == PaymentStatusWorkflow.CreatingPreference &&
-                    string.IsNullOrWhiteSpace(item.CheckoutUrl))
-                ?? CreatePreferenceAttempt(current, expirationMinutes);
+                                        !string.IsNullOrWhiteSpace(item.CheckoutUrl));
+            if (financialsChanged && reusableAttempt is not null)
+            {
+                // A pending preference with a different total can keep
+                // charging stale shipping. Paid/terminal attempts were
+                // rejected above and are never changed here.
+                reusableAttempt.Status = PaymentStatusWorkflow.Expired;
+                reusableAttempt.UpdatedAtUtc = DateTime.UtcNow;
+                attempt = CreatePreferenceAttempt(current, expirationMinutes);
+            }
+            else
+            {
+                attempt = reusableAttempt
+                    ?? current.PaymentAttempts.FirstOrDefault(item =>
+                        item.Status == PaymentStatusWorkflow.CreatingPreference &&
+                        string.IsNullOrWhiteSpace(item.CheckoutUrl))
+                    ?? CreatePreferenceAttempt(current, expirationMinutes);
+            }
 
             attempt.Amount = current.Total;
 
